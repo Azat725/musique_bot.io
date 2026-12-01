@@ -17,6 +17,7 @@ def enabled() -> bool:
 
 async def search(client: httpx.AsyncClient, query: str) -> list[tuple[dict, str]]:
     from ..music import _clean
+    from . import alternate
     r = await client.get("https://rutube.ru/api/search/video/", params={"query": query, "format": "json"})
     r.raise_for_status()
     out = []
@@ -28,6 +29,8 @@ async def search(client: httpx.AsyncClient, query: str) -> list[tuple[dict, str]
             continue
         author = (v.get("author") or {}).get("name") or ""
         raw = v.get("title") or ""
+        if alternate(raw):
+            continue
         # "Artist- Title" / "Artist - Title": the channel is often a re-uploader, so trust the title first
         m = re.match(r"^(.{2,60}?)\s*[-–—]\s+(.+)$", raw)
         title, artist = _clean(m.group(2), m.group(1).strip()) if m else _clean(raw, author)

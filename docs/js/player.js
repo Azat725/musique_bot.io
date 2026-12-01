@@ -363,7 +363,9 @@ class Player extends EventTarget {
     this._audioUrl(tr.id, fx).then((url) => {
       if (seq !== this._seq) return; // the user already moved on
       this.audio.src = url;
-      this.audio.play().catch(() => {});
+      this.audio.play().catch((err) => {
+        if (seq === this._seq && err?.name === 'NotAllowedError') { this.loading = false; this._state(); }
+      });
     }).catch(() => {
       if (seq === this._seq) this.audio.dispatchEvent(new Event('error'));
     });

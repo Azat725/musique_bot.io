@@ -10,6 +10,7 @@ import time
 CODE_TTL = 10 * 60
 _codes: dict[str, dict] = {}  # code -> {"guest": id, "created": t, "user": {Telegram profile} | None}
 bot_username = ""  # set by the bot at start-up
+has_main_app = False
 
 
 def _sweep() -> None:

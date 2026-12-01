@@ -3,13 +3,17 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import re
 import secrets
 import time
 from urllib.parse import quote
+from weakref import WeakSet
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -279,6 +283,7 @@ async def _phonograph() -> list[dict]:
             tid = "ia." + hashlib.sha1(r["ref"].encode()).hexdigest()[:16]
             refs.append((tid, r["ref"]))
             _PHONO.append({**r, "id": tid})
+            music.remember({key: _PHONO[-1][key] for key in ('id', 'artist', 'title', 'cover', 'duration')})
         await db.save_sources(refs)
         sources.remember_refs(refs)
     return _PHONO
@@ -308,8 +313,12 @@ async def search(q: str = "", type: str = "all", user=User):
     jobs = [music.search(q, videos=type != "tracks"), music.search_more(q)]
     if type == "all":
         jobs.append(music.search_artists(q))
-    results = await asyncio.gather(*jobs)
-    return {"tracks": results[0], "more": results[1], "artists": results[2][:4] if type == "all" else []}
+    results = await asyncio.gather(*jobs, return_exceptions=True)
+    if all(isinstance(result, Exception) for result in results):
+        raise HTTPException(503, 'search unavailable')
+    results = [[] if isinstance(result, Exception) else result for result in results]
+    tracks, other = sources.exact_results(q[:200], results[0], results[1])
+    return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else []}
 
 
 @app.get("/api/why/{vid}")
@@ -456,6 +465,29 @@ async def remove_from_playlist(pid: int, track_id: str, user=User):
 SHARE_RE = r"^[A-Za-z0-9_-]{8,40}$"  # what secrets.token_urlsafe(12) makes: 16 characters
 
 
+@app.post("/api/track-links/{vid}")
+async def share_track(vid: str = Path(pattern=music.ID_RE.pattern), user=User):
+    _limit(user, "share")
+    track = await music.track_meta(vid)
+    if not track:
+        raise HTTPException(404, 'unknown track')
+    await db.save_track(track)
+    token = 'tr_' + (vid.replace('.', '_', 1) if '.' in vid else 'yt_' + vid)
+    mode = 'startapp' if weblogin.has_main_app else 'start'
+    return {"token": token, "url": f"https://t.me/{weblogin.bot_username}?{mode}={token}" if weblogin.bot_username else ""}
+
+
+@app.get("/api/track-links/{token}")
+async def shared_track(token: str = Path(pattern=r"^tr_[a-z]{2}_[A-Za-z0-9_-]{1,40}$"), user=User):
+    _limit(user, "shared")
+    _, source, key = token.split('_', 2)
+    vid = key if source == 'yt' else f'{source}.{key}'
+    track = await db.get_track(vid) if music.ID_RE.fullmatch(vid) else None
+    if not track:
+        raise HTTPException(404, "unknown track")
+    return track
+
+
 def share_link(token: str) -> str:
     """The bot's link that opens a shared playlist ('' until the bot has started and knows its name)."""
     return f"https://t.me/{weblogin.bot_username}?start=pl_{token}" if weblogin.bot_username else ""
@@ -580,19 +612,22 @@ async def track_lyrics(track_id: str, title: str = "", artist: str = "", duratio
 
 # the file for a track (and an effect) never changes: a phone replaying or seeking in it need not fetch it again
 _STREAM_HEADERS = {"Cache-Control": "private, max-age=86400"}
+_early_readers = WeakSet()
 
 
-async def _while_connected(request: Request, coro):
+async def _while_connected(request: Request, coro, early=None):
     """Run the work while the listener is still there: uvicorn does not stop a handler whose client went away, and a
     download nobody waits for any more must leave the line for those who do."""
     task = asyncio.ensure_future(coro)
     try:
         while True:
-            done, _ = await asyncio.wait({task}, timeout=1)
+            done, _ = await asyncio.wait({task}, timeout=.2 if early else 1)
             if done:
                 return task.result()
             if await request.is_disconnected():
                 return None
+            if early and (response := early()) is not None:
+                return response
     finally:
         if not task.done():
             task.cancel()
@@ -604,6 +639,54 @@ def _send_file(path):
         rel = path.relative_to(config.DATA_DIR).as_posix()
         return Response(headers={"X-Accel-Redirect": "/" + quote(rel), "Content-Type": mime, **_STREAM_HEADERS})
     return FileResponse(path, media_type=mime, headers=_STREAM_HEADERS)
+
+
+def _early_audio(vid: str, request: Request):
+    if len(_early_readers) >= music.DOWNLOADS * 4:
+        return None
+    partial = music.growing_file(vid)
+    if not partial:
+        return None
+    stream, length, mime, download = partial
+    requested = request.headers.get('range', '')
+    match = re.fullmatch(r'bytes=(\d{1,18})-(\d{0,18})', requested)
+    if 'if-range' in request.headers or (requested and not match):
+        stream.close()
+        return None
+    start = int(match[1]) if match else 0
+    end = min(int(match[2]), length - 1) if match and match[2] else length - 1
+    available = os.fstat(stream.fileno()).st_size
+    if start > end or available <= start or available > length:
+        stream.close()
+        return None
+    headers = {'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Length': str(end - start + 1)}
+    if match:
+        headers['Content-Range'] = f'bytes {start}-{end}/{length}'
+    stream.seek(start)
+    _early_readers.add(stream)
+
+    def close():
+        _early_readers.discard(stream)
+        stream.close()
+
+    async def chunks():
+        remaining = end - start + 1
+        try:
+            while remaining:
+                chunk = await asyncio.to_thread(stream.read, min(65536, remaining))
+                if chunk:
+                    remaining -= len(chunk)
+                    yield chunk
+                elif download.done():
+                    if os.fstat(stream.fileno()).st_size <= stream.tell():
+                        raise IOError('source ended before the requested audio range')
+                else:
+                    await asyncio.sleep(.1)
+        finally:
+            close()
+
+    return StreamingResponse(chunks(), status_code=206 if match else 200, media_type=mime,
+                             headers=headers, background=BackgroundTask(close))
 
 
 @app.get("/api/stream/{vid}")
@@ -618,13 +701,19 @@ async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str =
     if q not in ("", "save"):
         raise HTTPException(400, "bad q")
     try:
+        early = None
         if q == "save":
             work = music.save_file(vid)
         elif fx and fx != "normal-off":  # slowed / sped up / reverb / an old radio: a file rendered by ffmpeg
             work = music.fx_file(vid, fx)
         else:
+            if cached := music.ready_original(vid):
+                return _send_file(cached)
             work = music.play_file(vid)
-        path = await _while_connected(request, work)
+            early = lambda: _early_audio(vid, request)
+        path = await _while_connected(request, work, early)
+        if isinstance(path, Response):
+            return path
         if path is None:
             return Response(status_code=499)  # nobody to send it to
         return _send_file(path)

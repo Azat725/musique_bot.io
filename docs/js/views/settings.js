@@ -97,7 +97,7 @@ function soundHint() {
 
 function offlineHint() {
   const { count, bytes } = usage();
-  const parts = [count ? t('offline_usage', { n: count, mb: Math.max(1, Math.round(bytes / 1048576)) }) : t('offline_hint')];
+  const parts = [count ? t('offline_usage', { mb: Math.max(1, Math.round(bytes / 1048576)) }) : t('offline_hint')];
   if (settings.offlineLikes && savingId()) parts.push(t('offline_loading'));
   if (settings.offlineLikes && stopReason() === 'space') parts.push(t('offline_no_space'));
   return parts.join(' · ');
@@ -198,7 +198,7 @@ export async function render(params = {}, nav) {
       haptic('select');
       if (e.target.checked) { updateSettings({ offlineLikes: true }); return; }
       const { count, bytes } = usage();
-      if (count && !await confirmSheet({ title: t('offline_switch'), text: t('offline_off_confirm', { n: count, mb: Math.round(bytes / 1048576) }), action: t('offline_clear') })) {
+      if (count && !await confirmSheet({ title: t('offline_switch'), text: t('offline_off_confirm', { mb: Math.round(bytes / 1048576) }), action: t('offline_clear') })) {
         e.target.checked = true; return;
       }
       updateSettings({ offlineLikes: false });
@@ -265,8 +265,8 @@ export async function render(params = {}, nav) {
           placeholder: t('settings_name_hint'), action: t('save'), max: 24 });
         if (value) { updateSettings({ name: value.trim().slice(0, 24) }); setState('name', settings.name); haptic('success'); }
       } else if (action === 'offline-clear') {
-        const { count, bytes } = usage();
-        if (await confirmSheet({ title: t('offline_clear'), text: t('offline_clear_confirm', { n: count, mb: Math.round(bytes / 1048576) }), action: t('offline_clear') })) {
+        const { bytes } = usage();
+        if (await confirmSheet({ title: t('offline_clear'), text: t('offline_clear_confirm', { mb: Math.round(bytes / 1048576) }), action: t('offline_clear') })) {
           await clearAll(); button.remove(); toast(t('offline_cleared'), 'done');
         }
       } else if (action === 'clear' && await confirmSheet({ title: t('clear_history'), text: t('confirm_clear_history'), action: t('clear_history') })) {

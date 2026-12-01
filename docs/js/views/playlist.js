@@ -5,7 +5,7 @@ import { player } from '../player.js';
 import { invalidatePlaylists, likedList, settings, updateSettings } from '../store.js';
 import { sharePlaylist } from '../share.js';
 import { artistsOf, byArtist, SORT_KEYS, sortTracks } from '../tracklist.js';
-import { isSaved, MAX_SAVED, offline, progress as savedProgress, usage as savedUsage } from '../offline.js';
+import { isSaved, offline, progress as savedProgress, usage as savedUsage } from '../offline.js';
 import { confirmSheet, esc, h, haptic, icon, loader, promptName, sheet, toast, trackList } from '../ui.js';
 
 const FILTER_FROM = 8; // a list this long (or longer) gets a search field
@@ -100,9 +100,9 @@ export async function render(params, nav) {
   const refreshCount = (visible = shown()) => {
     let text = query.trim() || artist ? t('list_found', { n: visible.length, m: tracks.length }) : plural(tracks.length);
     if (params.kind === 'likes' && settings.offlineLikes && tracks.length) { // how much plays without a network
-      const { done, total, capped } = savedProgress();
+      const { done, total } = savedProgress();
       const mb = Math.max(1, Math.round(savedUsage().bytes / 1048576));
-      text += ' · ' + (done < total ? t('offline_some', { n: done, m: total }) : capped ? t('offline_capped', { n: MAX_SAVED, mb }) : t('offline_all', { mb }));
+      text += ' · ' + (done < total ? t('offline_some', { n: total - done }) : t('offline_all', { mb }));
     }
     sub.textContent = text;
     root.querySelector('.list-actions').classList.toggle('is-disabled', !tracks.length);

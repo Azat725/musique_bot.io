@@ -21,7 +21,7 @@ export function pendingToken() {
       history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
     }
   } catch { /* no history in this WebView: at worst it asks once more */ }
-  if (!token) token = (tg?.initDataUnsafe?.start_param || '').replace(/^pl_/, '');
+  if (!token) token = /^pl_(.+)$/.exec(tg?.initDataUnsafe?.start_param || '')?.[1] || '';
   return TOKEN_RE.test(token) ? token : '';
 }
 
@@ -45,6 +45,26 @@ export async function offerShared(token) {
 }
 
 const webLink = (token) => `${location.origin}${location.pathname}?pl=${token}`;
+
+export function pendingTrack() {
+  const url = new URL(location.href);
+  const token = url.searchParams.get('track') || tg?.initDataUnsafe?.start_param || url.searchParams.get('tgWebAppStartParam') || '';
+  return /^tr_[a-z]{2}_[A-Za-z0-9_-]{1,40}$/.test(token) ? token : '';
+}
+
+export async function shareTrack(track) {
+  const { url, token } = await api.shareTrack(track.id);
+  const link = url || `${location.origin}${location.pathname}?track=${token}`;
+  const name = `${track.artist} — ${track.title}`;
+  const choice = await sheet({ title: esc(name), items: [
+    { icon: 'send', label: t('share_contact') }, { icon: 'listPlus', label: t('share_copy') },
+  ] });
+  if (choice === 1) return copy(link);
+  if (choice !== 0) return;
+  const send = 'https://t.me/share/url?' + new URLSearchParams({ url: link, text: name });
+  if (tg?.initData && tg.openTelegramLink) tg.openTelegramLink(send);
+  else window.location.assign(send);
+}
 
 /** The owner's side: open the link, then send it, copy it, or close it. */
 export async function sharePlaylist(id, name) {

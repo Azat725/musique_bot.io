@@ -202,6 +202,12 @@ test('only the machine: no button on the stage, left through the player menu; no
   await expect(page.locator('.fp')).not.toHaveClass(/is-bare/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+test('offline favourites queue includes the 501st track',async({page})=>{
+  const many=Array.from({length:501},(_,index)=>({...tracks[0],id:`track${String(index).padStart(6,'0')}`}));
+  await boot(page,{offlineLikes:true,downloadsPaused:true},{'/api/likes':{tracks:many}});
+  const queued=await page.evaluate(async()=>{const offline=await import('/js/offline.js');await offline.syncOffline();return [offline.progress().total,offline.downloadList().at(-1)?.id];});
+  expect(queued).toEqual([501,'track000500']);
+});
 test('removing a downloaded file keeps the favourite and does not download it again',async({page})=>{
   await boot(page);
   await page.evaluate(async(track)=>{
@@ -347,6 +353,23 @@ test('favourites: sorted by title and by length, narrowed to one artist; a playl
   await expect(page.locator('.sheet.is-open .sheet__title')).toHaveText('Road trip');
   await expect(page.locator('.sheet.is-open .sheet__item')).toHaveText(['Send the link','Copy the link','Close the link']);
   await page.keyboard.press('Escape');
+});
+for(const theme of ['light','dark'])test(`a track opens in the player and can be shared from its menu (${theme})`,async({page},testInfo)=>{
+  const token='tr_bc_item_01',track={...tracks[3],id:'bc.item_01'};
+  await boot(page,{theme},{['/api/track-links/'+token]:track,['/api/track-links/'+track.id]:{token,url:'https://t.me/testbot?startapp='+token}});
+  await page.route('**/api/stream/**',route=>route.fulfill({path:'docs/assets/sfx/tape-play.mp3',contentType:'audio/mpeg'}));
+  await page.goto('/?api=http://127.0.0.1:18761&tgWebAppStartParam='+token);
+  await expect(page.locator('.fp__title')).toContainText('Song 3');
+  await page.locator('.fp [data-more]').click();
+  await page.getByRole('button',{name:'Share track',exact:true}).click();
+  await expect(page.locator('.sheet.is-open .sheet__title')).toHaveText('Artist — Song 3');
+  await expect(page.getByRole('button',{name:'Copy the link'})).toBeVisible();
+  await expect(page.locator('.sheet')).toHaveCount(1);
+  await page.screenshot({path:testInfo.outputPath('share.png'),animations:'disabled'});
+  await page.route('https://t.me/share/url?**',route=>route.fulfill({body:'Telegram'}));
+  await page.getByRole('button',{name:'Send to a Telegram contact'}).click();
+  await expect(page).toHaveURL(/t\.me\/share\/url/);
+  expect(new URL(page.url()).searchParams.get('url')).toBe('https://t.me/testbot?startapp='+token);
 });
 test('a shared link offers the playlist, adds a copy once, and says when the link is gone',async({page})=>{
   const calls=[];

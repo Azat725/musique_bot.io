@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { likedList, likes, onSettings, settings, updateSettings } from './store.js';
+import { hasServerLikes, likedList, likes, onSettings, settings, updateSettings } from './store.js';
 
 /** Favourites without a network: with the setting on, every liked track is downloaded (a compact copy, about
  *  3 MB) into IndexedDB while the app is open, and played from there, so the metro and the lift keep the music.
@@ -8,7 +8,6 @@ import { likedList, likes, onSettings, settings, updateSettings } from './store.
 const DB = 'musique-offline';
 const STORE = 'tracks';
 const COVER_PX = 144;
-export const MAX_SAVED = 500; // the newest liked tracks kept on the phone (about 1.5 GB); older likes stream as before
 
 export const offline = new EventTarget(); // 'change' whenever the saved set or the download progress changes
 const saved = new Map(); // id -> bytes
@@ -81,11 +80,10 @@ export function usage() {
   return { count: saved.size, bytes };
 }
 
-/** How many of the favourites are saved: { done, total, capped } (total never above MAX_SAVED). */
 export function progress() {
   let done = 0;
   likes.forEach((id) => { if (saved.has(id)) done++; });
-  return { done: Math.min(done, MAX_SAVED), total: Math.min(likes.size, MAX_SAVED), capped: likes.size > MAX_SAVED };
+  return { done, total: likes.size };
 }
 
 /** A playable URL for a saved track, or null. */
@@ -177,13 +175,16 @@ async function download(track) {
   }
   const meta = { title: track.title, artist: track.artist, duration: track.duration, artist_id: track.artist_id || '', cover: track.cover || '' };
   if (signal.aborted || started !== generation || excluded.has(track.id)) throw new DOMException('Cancelled', 'AbortError');
-  await req(tx('readwrite').put({ id: track.id, blob, cover, meta, size: blob.size + (cover?.size || 0), savedAt: Date.now() }));
+  const store = tx('readwrite');
+  await new Promise((resolve, reject) => {
+    store.transaction.oncomplete = resolve;
+    store.transaction.onabort = () => reject(store.transaction.error || new Error('Save aborted'));
+    store.put({ id: track.id, blob, cover, meta, size: blob.size + (cover?.size || 0), savedAt: Date.now() });
+  });
   saved.set(track.id, blob.size + (cover?.size || 0));
   metadata.set(track.id, track); failures.delete(track.id);
 }
 
-/** Make the saved set match the newest MAX_SAVED favourites: delete what was unliked (or pushed past the limit
- *  by newer likes), download what is missing, one at a time. */
 export async function syncOffline() {
   if (!settings.offlineLikes) return;
   if (syncing) { again = true; return; } // the favourites changed meanwhile: look once more when this round ends
@@ -194,10 +195,11 @@ export async function syncOffline() {
     await initOffline();
     if (!db) return;
     let list;
-    try { list = (await likedList()).slice(0, MAX_SAVED); } catch { return; } // newest first
+    try { list = await likedList(); } catch { return; } // newest first
     wantedTracks.clear(); list.forEach((track) => wantedTracks.set(track.id, track));
-    const wanted = new Set(list.map((tr) => tr.id));
-    for (const id of [...saved.keys()]) if (!wanted.has(id)) await remove(id);
+    if (hasServerLikes()) {
+      for (const id of saved.keys()) if (!wantedTracks.has(id)) await remove(id);
+    }
     emit();
     for (const track of list) {
       if (!settings.offlineLikes || settings.downloadsPaused) break;

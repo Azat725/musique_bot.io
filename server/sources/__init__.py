@@ -7,7 +7,6 @@ the provider's own reference (a URL, an item path) is kept in the `sources` tabl
 import asyncio
 import logging
 import re
-from difflib import SequenceMatcher
 from pathlib import Path
 
 import httpx
@@ -44,6 +43,38 @@ def _key(track: dict) -> str:
     return re.sub(r"[^\w]+", " ", f"{track['artist']} {track['title']}".lower()).strip()
 
 
+_VERSION = re.compile(r"\b(?:cover(?:ed by)?|tribute|karaoke|nightcore|slowed|sped[ -]?up|remix|reverb|8d|"
+                      r"кавер\w*|перепев\w*|караоке|ремикс\w*|ускоренн\w*|замедленн\w*)\b|"
+                      r"(?:[(\[]|\s[-–—]\s)\s*(?:live|acoustic|demo|instrumental|концерт\w*|акустик\w*)\b", re.I)
+
+
+def alternate(title: str) -> bool:
+    return bool(_VERSION.search(title))
+
+
+def words(value: str) -> list[str]:
+    return re.findall(r'[^\W_]+', value.casefold().replace('ё', 'е'))
+
+
+def same_recording(meta: dict, artist: str, title: str, duration: float) -> bool:
+    target = meta.get('duration') or 0
+    return bool(words(artist) and words(title) and words(artist) == words(meta['artist']) and
+                words(title) == words(meta['title']) and not alternate(title) and target and duration and
+                abs(target - duration) <= min(8, max(3, target * .03)))
+
+
+def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
+    wanted = words(query)
+    for candidate in (*tracks, *other):
+        artist, title = words(candidate['artist']), words(candidate['title'])
+        if not artist or not title or wanted not in (artist + title, title + artist):
+            continue
+        def matches(track):
+            return track['id'] == candidate['id'] or same_recording(candidate, track['artist'], track['title'], track['duration'])
+        return [track for track in tracks if matches(track)], [track for track in other if matches(track)]
+    return tracks, other
+
+
 async def search(query: str) -> list[dict]:
     """All enabled providers in parallel; a slow or broken one is simply left out."""
     providers = active()
@@ -58,6 +89,8 @@ async def search(query: str) -> list[dict]:
             log.info("%s search failed: %s", p.NAME, str(batch)[:120] or type(batch).__name__)
             continue
         for track, ref in batch:
+            if alternate(track['title']) or alternate(track['artist']):
+                continue
             key = _key(track)
             if key in seen:
                 continue
@@ -83,6 +116,7 @@ async def popular() -> list[dict]:
     except Exception as e:
         log.info("zaycev popular failed: %s", str(e)[:120])
         return []
+    found = [(track, ref) for track, ref in found if not alternate(track['title']) and not alternate(track['artist'])]
     for track, ref in found:
         _refs[track["id"]] = ref
     if found:
@@ -101,10 +135,8 @@ async def download(track_id: str, cache_dir: Path) -> Path:
 async def find_audio(meta: dict, cache_dir: Path, vid: str) -> Path:
     """Last resort for a YouTube track nothing else could play: the same song on an audio site."""
     query = f"{meta['artist']} {meta['title']}" if meta["artist"] != "—" else meta["title"]
-    wanted = _key(meta)
-    target = meta.get("duration") or 0
     async with httpx.AsyncClient(headers=HEADERS, timeout=SEARCH_TIMEOUT, follow_redirects=True) as client:
-        for p in (zaycev, rutube):
+        for p in (zaycev, jamendo, rutube):
             if p not in active():
                 continue
             try:
@@ -112,15 +144,9 @@ async def find_audio(meta: dict, cache_dir: Path, vid: str) -> Path:
             except Exception as e:
                 log.info("%s fallback search failed: %s", p.NAME, str(e)[:120])
                 continue
-            scored = []
             for track, ref in found:
-                score = SequenceMatcher(None, wanted, _key(track)).ratio()
-                if target and track["duration"]:
-                    score -= abs(track["duration"] - target) / max(target, 60)
-                scored.append((score, ref))
-            for score, ref in sorted(scored, reverse=True)[:2]:
-                if score < 0.55:
-                    break
+                if not same_recording(meta, track['artist'], track['title'], track['duration']):
+                    continue
                 try:
                     return await asyncio.to_thread(p.download, ref, cache_dir / vid)
                 except Exception as e:
@@ -131,11 +157,19 @@ async def find_audio(meta: dict, cache_dir: Path, vid: str) -> Path:
 def stream_to(url: str, dest: Path, headers: dict | None = None) -> Path:
     """Download a plain audio URL to dest (via a .part file, so a broken download never looks cached)."""
     tmp = dest.with_name(dest.name + ".part")
-    with httpx.stream("GET", url, headers={**HEADERS, **(headers or {})}, timeout=30, follow_redirects=True) as r:
+    tmp.unlink(missing_ok=True)
+    with httpx.stream("GET", url, headers={**HEADERS, 'Accept-Encoding': 'identity', **(headers or {})}, timeout=30, follow_redirects=True) as r:
         r.raise_for_status()
         with open(tmp, "wb") as f:
-            for chunk in r.iter_bytes(65536):
-                f.write(chunk)
+            marker = dest.with_suffix('.size')
+            length = r.headers.get('content-length', '')
+            try:
+                if length.isdigit() and int(length) >= 10000 and r.headers.get('content-encoding', 'identity') == 'identity':
+                    marker.write_text(f'{dest.suffix} {length}')
+                for chunk in r.iter_bytes(65536):
+                    f.write(chunk)
+            finally:
+                marker.unlink(missing_ok=True)
     if tmp.stat().st_size < 10_000:
         tmp.unlink(missing_ok=True)
         raise RuntimeError("audio too small")

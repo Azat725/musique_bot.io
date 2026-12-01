@@ -133,11 +133,12 @@ function syncQueue(server) {
 /** Ask the server what the account looks like now, and take what is newer. */
 export function pull() {
   pulling ||= (async () => {
+    const queueSession = player.queueSession;
     try {
       const state = await api.state();
       lastPull = Date.now();
       await syncSettings(state.settings);
-      syncQueue(state.queue);
+      if (player.queueSession === queueSession) syncQueue(state.queue);
     } catch { /* offline or the server is restarting: this device keeps its own */ } finally {
       pulling = null;
     }

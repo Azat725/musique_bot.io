@@ -8,11 +8,12 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
-from server import api, auth, config, db, music
+from server import api, auth, config, db, music, sources
 
 
 class GateTests(unittest.IsolatedAsyncioTestCase):
@@ -210,6 +211,55 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_polling_waits_for_telegrams_retry_after(self):
+        from server import __main__ as service
+        method = service.GetUpdates()
+        error = service.TelegramRetryAfter(method=method, message='slow down', retry_after=5)
+        with patch.object(asyncio, 'sleep', new_callable=AsyncMock) as sleep:
+            with self.assertRaises(service.TelegramRetryAfter):
+                await service.respect_poll_delay(AsyncMock(side_effect=error), None, method)
+            sleep.assert_awaited_once_with(5)
+
+    def test_bot_uses_same_origin_api_on_configured_site_domain(self):
+        from urllib.parse import parse_qs, urlsplit
+        with patch.dict(config.os.environ, {'SITE_DOMAIN': 'music.example'}), patch.multiple(
+                config, WEBAPP_URL='https://music.example/', PUBLIC_API_URL='https://api.example', SERVE_DOCS=False):
+            self.assertEqual(parse_qs(urlsplit(config.webapp_url()).query)['api'], ['https://music.example'])
+
+    def test_substitutes_require_the_artist_recording_and_duration(self):
+        meta = {'title': 'Halo', 'artist': 'Beyoncé', 'duration': 260}
+        self.assertTrue(sources.same_recording(meta, 'BEYONCÉ', 'Halo!', 259))
+        for artist, title, seconds in [('Other', 'Halo', 260), ('Beyoncé', 'Halo (live)', 259),
+                                       ('Beyoncé', 'Halo', 210), ('Beyoncé', 'Halo', 0)]:
+            self.assertFalse(sources.same_recording(meta, artist, title, seconds))
+        self.assertTrue(sources.alternate('Halo (кавер)'))
+        self.assertFalse(sources.alternate('Discover'))
+
+    def test_exact_artist_title_search_does_not_offer_an_orchestral_cover(self):
+        original = {'id': 'track000001', 'artist': 'Кино', 'title': 'Группа крови', 'duration': 280}
+        other = [{**original, 'id': 'zc.1'}, {**original, 'id': 'zc.2', 'artist': 'Симфоническое Кино'}]
+        self.assertEqual(sources.exact_results('КИНО — Группа крови', [original], other), ([original], other[:1]))
+        self.assertEqual(sources.exact_results('Кино', [original], other), ([original], other))
+
+    async def test_cold_audio_sends_first_bytes_before_download_finishes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(config, 'CACHE_DIR', Path(directory)):
+            vid = 'coldtrack01'
+            part = Path(directory, vid + '.mp3.part')
+            part.write_bytes(b'abc')
+            Path(directory, vid + '.size').write_text('.mp3 6')
+            finished = asyncio.get_running_loop().create_future()
+            with patch.dict(music._downloads, {vid: SimpleNamespace(started=True, task=finished)}), patch.object(music, '_lite', return_value=''):
+                if music.os.name == 'nt':
+                    self.assertIsNone(music.growing_file(vid))
+                    return
+                response = api._early_audio(vid, SimpleNamespace(headers={'range': 'bytes=1-'}))
+                self.assertEqual((response.status_code, response.headers['content-range']), (206, 'bytes 1-5/6'))
+                self.assertEqual(await anext(response.body_iterator), b'bc')
+                self.assertFalse(finished.done())
+                with part.open('ab') as stream:
+                    stream.write(b'def')
+                finished.set_result(None)
+                self.assertEqual([chunk async for chunk in response.body_iterator], [b'def'])
     async def test_caddy_is_told_which_file(self):
         path = config.CACHE_DIR / "fx" / "abcdefghijk.slow-hall.m4a"
         with patch.object(config, "STREAM_ACCEL", True):

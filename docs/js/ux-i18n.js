@@ -2,6 +2,7 @@
  *  i18n.js, so a key here wins over an older one of the same name. */
 export const UX = {
   ru: {
+    menu_share_track: 'Поделиться треком', share_contact: 'Отправить другу в Telegram', share_track_gone: 'Трек по этой ссылке недоступен',
     control_previous: 'Предыдущий трек', control_next: 'Следующий трек', control_play_pause: 'Воспроизведение / пауза',
     undo: 'Отменить', queue_summary: 'Далее: {n} · примерно {time}', queue_changed: 'Очередь уже изменилась',
     settings_about: 'О проекте', settings_about_hint: 'Что умеет Musique, презентация, благодарности',
@@ -91,7 +92,7 @@ export const UX = {
     st_tape_t: 'Восемь проигрывателей', st_tape_s: 'От воскового цилиндра 1897 года до CD-плеера с Anti-Skip. В режиме «Только техника» остаётся только устройство — жмите его кнопки.',
     st6_t: 'Звук под настроение', st6_s: 'Замедлите песню или разгоните до 45 оборотов, добавьте зал — сервер сам пересчитает звук. Эквалайзер, шум пластинки и плёнки.',
     st7_t: 'Сделайте под себя', st7_s: '13 цветовых тем — от СССР до неоновых 80-х, у каждой светлая и тёмная версия. Цвет пластинки, кассеты, корпуса — меняется одним касанием.',
-    st4_t: 'Всё ваше — всегда с вами', st4_s: 'Избранное, плейлисты, история и артисты на всех устройствах. До 500 любимых треков играют без интернета — в метро и в самолёте.',
+    st4_t: 'Всё ваше — всегда с вами', st4_s: 'Избранное, плейлисты, история и артисты на всех устройствах. Скачанные треки играют без интернета — в метро и в самолёте.',
     st_offline: 'Без сети',
     st8_t: 'Отправьте в чат', st8_s: 'Трек придёт в чат с ботом файлом: его можно сохранить, переслать и слушать с выключенным экраном.',
     st_pick_t: 'Выберите свой проигрыватель', st_pick_s: 'С него и начнём. Поменять можно в любой момент в Настройках.',
@@ -104,11 +105,12 @@ export const UX = {
     about_f_custom: '13 цветовых тем, у каждой светлая и тёмная версия, цвета каждого проигрывателя и режим «Только техника»',
     about_f_search: 'Поиск треков, артистов и альбомов — в приложении или просто сообщением боту',
     about_f_library: 'Избранное, плейлисты, история, любимые артисты и импорт плейлистов из других сервисов',
-    about_f_offline: 'До 500 треков из избранного играют без интернета',
+    about_f_offline: 'Скачанные треки из избранного играют без интернета',
     about_f_chat: 'Любой трек можно отправить в чат — там он играет даже с выключенным экраном',
     about_credits: 'Звуки магнитофона — записи Joseph Sardin, BigSoundBank (CC0). Записи фонографа — Internet Archive, общественное достояние. Приёмники и машины нарисованы по мотивам, это не копии.',
   },
   en: {
+    menu_share_track: 'Share track', share_contact: 'Send to a Telegram contact', share_track_gone: 'This track is no longer available',
     control_previous: 'Previous track', control_next: 'Next track', control_play_pause: 'Play / pause',
     undo: 'Undo', queue_summary: 'Up next: {n} · about {time}', queue_changed: 'The queue has already changed',
     settings_about: 'About', settings_about_hint: 'What Musique can do, the intro, credits',
@@ -195,7 +197,7 @@ export const UX = {
     st_tape_t: 'Eight players', st_tape_s: 'From an 1897 wax cylinder to a CD player with Anti-Skip. In “Only the machine” just the device is left: press its keys.',
     st6_t: 'Sound for the mood', st6_s: 'Slow a song down or spin it up to 45 and add a hall: the server renders it. An equalizer, record and tape noise.',
     st7_t: 'Make it yours', st7_s: '13 colour themes, from the USSR to neon eighties, each light and dark. The colour of the record, the cassette, the body: one tap each.',
-    st4_t: 'Everything yours, always with you', st4_s: 'Favourites, playlists, history and artists on every device. Up to 500 favourite tracks play without a network: in the metro, on a plane.',
+    st4_t: 'Everything yours, always with you', st4_s: 'Favourites, playlists, history and artists on every device. Downloaded favourites play without a network: in the metro, on a plane.',
     st_offline: 'Offline',
     st8_t: 'Send it to the chat', st8_s: 'The track arrives in the chat with the bot as a file: save it, forward it, listen with the screen off.',
     st_pick_t: 'Choose your player', st_pick_s: 'We start with it. You can change it any time in Settings.',
@@ -207,7 +209,7 @@ export const UX = {
     about_f_custom: '13 colour themes, each light and dark, colours for every player and an “Only the machine” mode',
     about_f_search: 'Search tracks, artists and albums — in the app or just by messaging the bot',
     about_f_library: 'Favourites, playlists, history, favourite artists and playlists imported from other services',
-    about_f_offline: 'Up to 500 favourite tracks play without a network',
+    about_f_offline: 'Downloaded favourites play without a network',
     about_f_chat: 'Send any track to the chat — there it keeps playing with the screen off',
     about_credits: 'Tape deck sounds: recordings by Joseph Sardin, BigSoundBank (CC0). Phonograph recordings: Internet Archive, public domain. Receivers and cars are drawn after the originals, not copied.',
   },

@@ -3,7 +3,7 @@ import os
 import shutil
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from dotenv import load_dotenv
 
@@ -70,6 +70,10 @@ def webapp_url() -> str:
     base = f"{PUBLIC_API_URL}/app/" if SERVE_DOCS and PUBLIC_API_URL else WEBAPP_URL
     # v= changes on every start so iOS WebViews can't keep serving a stale cached index.html
     sep = "&" if "?" in base else "?"
-    if not PUBLIC_API_URL:
+    api = PUBLIC_API_URL
+    site = urlsplit(base)
+    if site.scheme == 'https' and site.netloc == os.getenv('SITE_DOMAIN'):
+        api = f'https://{site.netloc}'
+    if not api:
         return f"{base}{sep}v={_STARTED}"
-    return f"{base}{sep}api={quote(PUBLIC_API_URL, safe='')}&v={_STARTED}"
+    return f"{base}{sep}api={quote(api, safe='')}&v={_STARTED}"

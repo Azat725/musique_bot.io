@@ -12,7 +12,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, LabeledPrice, MenuButtonWebApp, Message, PreCheckoutQuery, WebAppInfo)
 
-from . import backup, config, db, metrics, music, weblogin
+from . import backup, config, db, metrics, music, sources, weblogin
 
 log = logging.getLogger("musique.bot")
 
@@ -124,6 +124,11 @@ def _open_keyboard(code: str | None) -> InlineKeyboardMarkup:
 async def start(message: Message):
     _awaiting_amount.discard(message.from_user.id)
     arg = (message.text or "").split(maxsplit=1)[1:]
+    if arg and re.fullmatch(r"tr_[a-z]{2}_[A-Za-z0-9_-]{1,40}", arg[0]):
+        button = InlineKeyboardButton(text=_t(message.from_user.language_code, "open"),
+                                      web_app=WebAppInfo(url=f"{config.webapp_url()}&track={arg[0]}"))
+        await message.answer("Musique", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+        return
     if arg and arg[0].startswith("login_"):  # the site asks to sign in with this Telegram account
         await _ask_login(message, arg[0][6:70])
         return
@@ -342,16 +347,9 @@ async def support_paid(message: Message):
 async def text_search(message: Message):
     code = message.from_user.language_code
     status = await message.answer(_t(code, "searching"))
-    try:
-        tracks = (await music.search(message.text))[:8]
-    except Exception:
-        log.exception("search failed")
-        tracks = []
-    if not tracks:  # nothing on YouTube Music: try the other sources
-        try:
-            tracks = (await music.search_more(message.text))[:8]
-        except Exception:
-            log.exception("search on other sources failed")
+    batches = await asyncio.gather(music.search(message.text), music.search_more(message.text), return_exceptions=True)
+    catalog, other = sources.exact_results(message.text, *[rows if isinstance(rows, list) else [] for rows in batches])
+    tracks = (catalog[:6] + other[:2] + catalog[6:] + other[2:])[:8]
     if not tracks:
         await status.edit_text(_t(code, "nothing"))
         return
@@ -423,10 +421,9 @@ async def update_menu_button() -> None:
 async def setup(bot: Bot) -> None:
     global _bot
     _bot = bot
-    try:
-        weblogin.bot_username = (await bot.me()).username or ""  # the site links to t.me/<it>?start=login_…
-    except Exception:
-        log.exception("could not learn the bot's username: signing in on the site will wait")
+    profile = await bot.me()
+    weblogin.bot_username = profile.username or ""
+    weblogin.has_main_app = bool(getattr(profile, 'has_main_web_app', False))
     await update_menu_button()
     for code in ("ru", "en"):
         lang = None if code == "en" else code

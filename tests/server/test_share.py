@@ -39,6 +39,18 @@ class ShareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(token, "firsttoken01")
         self.assertEqual(await db.share_playlist(1, self.pid, "secondtoken2"), "firsttoken01", "one playlist, one link")
 
+    async def test_track_link_opens_for_another_account_without_sharing_a_stream_token(self):
+        for vid in ('track000001', 'bc.a_b-4'):
+            await db.save_track({**track(1), 'id': vid})
+            with patch.object(weblogin, 'bot_username', 'testbot'), patch.object(weblogin, 'has_main_app', True):
+                link = await api.share_track(vid, {'id': 1})
+            self.assertEqual(link['url'], 'https://t.me/testbot?startapp=' + link['token'])
+            self.assertRegex(link['token'], r'^[A-Za-z0-9_-]{1,64}$')
+            self.assertEqual((await api.shared_track(link['token'], {'id': 2}))['id'], vid)
+        with self.assertRaises(HTTPException) as missing:
+            await api.shared_track('tr_yt_missing0000', {'id': 2})
+        self.assertEqual(missing.exception.status_code, 404)
+
     async def test_the_link_shows_the_playlist_and_a_copy_goes_to_the_library_of_the_one_who_takes_it(self):
         token = await db.share_playlist(1, self.pid, "firsttoken01")
         shared = await db.shared(token)

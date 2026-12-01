@@ -165,6 +165,8 @@ export const api = {
   importPlaylist: (source) => request('POST', '/api/import', { source }, null, 180000),
   /** Open (or fetch) the link of a playlist: { token, url }; the url is '' until the bot is known to the server. */
   sharePlaylist: (id) => post(`/api/playlists/${id}/share`),
+  shareTrack: (id) => post('/api/track-links/' + encodeURIComponent(id)),
+  sharedTrack: (token) => get('/api/track-links/' + encodeURIComponent(token)),
   unsharePlaylist: (id) => del(`/api/playlists/${id}/share`),
   /** What a link leads to: { name, count, covers, titles }. */
   shared: (token) => get('/api/shared/' + token),

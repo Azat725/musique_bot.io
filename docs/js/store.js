@@ -127,6 +127,7 @@ export function syncCloudSettings() {
 export const likes = new Set();
 let likedTracks = [];
 let likesLoaded = null;
+export const hasServerLikes = () => likesLoaded !== null;
 const LIKES_KEY = 'musique.likes'; // the last list seen, so Favourites opens (and plays) without a network
 
 function keepLikes() {

@@ -15,7 +15,6 @@ import time
 import wave
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -294,6 +293,8 @@ def normalize(r: dict) -> dict | None:
         return None
     artists = [a for a in (r.get("artists") or []) if a.get("name")]
     artist = ", ".join(a["name"] for a in artists)
+    if sources.alternate(r.get('title') or '') or sources.alternate(artist):
+        return None
     title, artist = _clean(r.get("title") or "", artist)
     track = {
         "id": vid,
@@ -341,7 +342,7 @@ async def track_meta(vid: str, trusted: bool = False) -> dict | None:
         return None
     try:
         data = await asyncio.to_thread(_yt.get_watch_playlist, vid, limit=1)
-        if data.get("tracks"):
+        if data.get("tracks") and data["tracks"][0].get("videoId") == vid:
             return normalize(data["tracks"][0])
     except Exception:
         log.exception("meta lookup failed for %s", vid)
@@ -375,7 +376,7 @@ async def search(query: str, limit: int = 30, videos: bool = True) -> list[dict]
     query = query.strip()[:200]
     if not query:
         return []
-    key = ("" if videos else "songs:") + query.lower()
+    key = f'{"all" if videos else "songs"}:{limit}:{query.lower()}'
     cached = _search_cache.get(key)
     if cached and time.time() - cached[0] < 600:
         return cached[1]
@@ -394,6 +395,10 @@ async def _search(query: str, key: str, limit: int, videos: bool) -> list[dict]:
             log.warning("search batch failed: %s", batch)
             continue
         for r in batch:
+            if batch is clips and r.get('videoType') != 'MUSIC_VIDEO_TYPE_OMV':
+                continue
+            if r.get('videoType') == 'MUSIC_VIDEO_TYPE_UGC':
+                continue
             t = normalize(r)
             if t and t["id"] not in seen:
                 seen.add(t["id"])
@@ -457,6 +462,7 @@ async def search_more(query: str) -> list[dict]:
     out = await _once(key, lambda: sources.search(query))
     for t in out:
         _meta[t["id"]] = t
+    _trim(_meta, 5000)
     _search_cache[key] = (time.time(), out)
     _trim(_search_cache, SEARCH_CACHE)
     return out
@@ -677,7 +683,7 @@ def index_cache() -> None:
             if not e.is_file():
                 continue
             name, ext = os.path.splitext(e.name)
-            if ext in (".part", ".raw"):
+            if ext in (".part", ".raw", ".size"):
                 with contextlib.suppress(OSError):
                     os.unlink(e.path)
             elif ext in AUDIO_EXTS and e.stat().st_size > 0:
@@ -705,10 +711,24 @@ def _keep(vid: str, path: Path) -> Path:
 
 
 def _yt_download(vid: str) -> Path:
+    marker = config.CACHE_DIR / f'{vid}.size'
+    announced = False
+
+    def progress(event):
+        nonlocal announced
+        if (not announced and event['status'] == 'downloading' and event.get('total_bytes') and
+                event.get('info_dict', {}).get('protocol') in ('http', 'https') and
+                event.get('tmpfilename') == str(config.CACHE_DIR / f'{vid}.m4a.part')):
+            marker.write_text(f".m4a {event['total_bytes']}")
+            announced = True
+
     opts = _yt_opts(format="140/bestaudio[ext=m4a]/bestaudio",
-                    outtmpl=str(config.CACHE_DIR / f"{vid}.%(ext)s"))
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([f"https://www.youtube.com/watch?v={vid}"])
+                    progress_hooks=[progress], outtmpl=str(config.CACHE_DIR / f"{vid}.%(ext)s"))
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([f"https://www.youtube.com/watch?v={vid}"])
+    finally:
+        marker.unlink(missing_ok=True)
     path = _on_disk(vid)
     if not path:
         raise RuntimeError("download produced no file")
@@ -719,38 +739,33 @@ def _sc_pick(meta: dict) -> list[str]:
     query = f"{meta['artist']} {meta['title']}" if meta["artist"] != "—" else meta["title"]
     with yt_dlp.YoutubeDL(_ydl_opts(skip_download=True, extract_flat=True)) as ydl:
         res = ydl.extract_info(f"scsearch10:{query}", download=False)
-    target = meta.get("duration") or 0
-    wanted = f"{meta['artist']} {meta['title']}".lower()
-    scored = []
+    matches = []
     for e in res.get("entries") or []:
-        dur = e.get("duration") or 0
-        if dur and dur <= 31:  # 30-second previews
-            continue
-        title = (e.get("title") or "").lower()
-        uploader = (e.get("uploader") or "").lower()
-        sim = max(SequenceMatcher(None, wanted, f"{uploader} {title}").ratio(),
-                  SequenceMatcher(None, meta["title"].lower(), title).ratio())
-        penalty = abs(dur - target) / max(target, 60) if target and dur else 0.3
-        for bad in ("slowed", "reverb", "sped up", "nightcore", "8d", "remix", "cover"):
-            if bad in title and bad not in meta["title"].lower():
-                penalty += 0.5
-        scored.append((sim - penalty, e["url"]))
-    scored.sort(reverse=True)
-    return [url for _, url in scored[:4]]
+        if e and _sc_matches(meta, e):
+            matches.append(e['url'])
+    return matches[:4]
+
+
+def _sc_matches(meta: dict, entry: dict) -> bool:
+    raw = entry.get('title') or ''
+    if sources.alternate(raw):
+        return False
+    title, artist = _clean(raw, entry.get('artist') or entry.get('uploader') or '')
+    return sources.same_recording(meta, artist, title, entry.get('duration') or 0)
 
 
 def _fetch_hls(playlist_url: str, headers: dict, dest: Path) -> None:
     """Download an fMP4 HLS playlist with parallel segment requests (much faster than sequential)."""
+    raw, tmp = dest.with_suffix(".raw"), dest.with_suffix(".part")
     with httpx.Client(headers=headers, timeout=20, follow_redirects=True) as client:
         lines = client.get(playlist_url).raise_for_status().text.splitlines()
         init = next((re.search(r'URI="([^"]+)"', l).group(1) for l in lines if l.startswith("#EXT-X-MAP")), None)
         segments = [urljoin(playlist_url, l) for l in lines if l and not l.startswith("#")]
         if init:
             segments.insert(0, urljoin(playlist_url, init))
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            parts = list(pool.map(lambda u: client.get(u).raise_for_status().content, segments))
-    raw, tmp = dest.with_suffix(".raw"), dest.with_suffix(".part")
-    raw.write_bytes(b"".join(parts))
+        with raw.open('wb') as output, ThreadPoolExecutor(max_workers=8) as pool:
+            for offset in range(0, len(segments), 8):
+                output.writelines(pool.map(lambda url: client.get(url).raise_for_status().content, segments[offset:offset + 8]))
     if config.FFMPEG:
         # remux to a regular (non-fragmented) m4a so every player can seek in it
         subprocess.run([config.FFMPEG, "-y", "-loglevel", "error", "-i", str(raw), "-c", "copy",
@@ -779,22 +794,20 @@ def _sc_download(vid: str, meta: dict) -> Path:
         if isinstance(info, Exception):
             last_error = info
             continue
-        if (info.get("duration") or 0) <= 31:
+        if (info.get("duration") or 0) <= 31 or not _sc_matches(meta, info):
             continue
         try:
             headers = info.get("http_headers") or {}
             if info.get("protocol", "").startswith("m3u8"):
                 dest = config.CACHE_DIR / f"{vid}.m4a"
-                _fetch_hls(info["url"], headers, dest)
+                try:
+                    _fetch_hls(info["url"], headers, dest)
+                finally:
+                    dest.with_suffix('.raw').unlink(missing_ok=True)
+                    dest.with_suffix('.part').unlink(missing_ok=True)
             else:
                 dest = config.CACHE_DIR / f"{vid}.{info.get('ext', 'mp3')}"
-                tmp = dest.with_suffix(".part")
-                with httpx.stream("GET", info["url"], headers=headers, timeout=30, follow_redirects=True) as r:
-                    r.raise_for_status()
-                    with open(tmp, "wb") as f:
-                        for chunk in r.iter_bytes(65536):
-                            f.write(chunk)
-                tmp.replace(dest)
+                sources.stream_to(info['url'], dest, headers)
             return dest
         except Exception as e:  # DRM, geo-blocks, etc. — try next candidate
             last_error = e
@@ -806,7 +819,7 @@ def _prune_cache() -> None:
     files = []
     for p in config.CACHE_DIR.rglob("*"):
         # never a download in progress, nor the reverb rooms
-        if p.suffix not in (".part", ".raw") and not p.name.startswith("ir_"):
+        if p.suffix not in (".part", ".raw", ".size") and not p.name.startswith("ir_"):
             try:
                 if p.is_file():
                     st = p.stat()
@@ -944,12 +957,28 @@ class _Download:
     async def _run(self) -> Path:
         async with downloads.take(self.ticket, self.drop):
             self.started = True
-            return await _fetch(self.vid)
+            path = await _fetch(self.vid)
+            _prune_soon()
+            return path
 
     started = False
 
 
 _downloads: dict[str, _Download] = {}
+
+
+def growing_file(vid: str):
+    job = _downloads.get(vid)
+    if not job or not job.started or _lite() or os.name == 'nt':
+        return None
+    try:
+        ext, length = (config.CACHE_DIR / f'{vid}.size').read_text().split()
+        if ext not in ('.m4a', '.mp3') or not length.isdecimal() or int(length) <= 0:
+            return None
+        stream = (config.CACHE_DIR / f'{vid}{ext}.part').open('rb')
+        return stream, int(length), mime_for(ext[1:]), job.task
+    except (OSError, ValueError):
+        return None
 
 
 async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Path:
@@ -977,7 +1006,6 @@ async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Pat
         return await ensure_file(vid, priority, drop)  # it was a droppable prefetch that got dropped: try ourselves
     finally:
         job.waiting -= 1
-    _prune_soon()
     return path
 
 
@@ -1021,6 +1049,15 @@ PLAYABLE = {".m4a", ".mp4", ".mp3", ".aac"}  # plays everywhere, iPhones include
 def _lite() -> str:
     """The bitrate playback is squeezed to over a slow tunnel (STREAM_BITRATE), or "" to play the original."""
     return config.STREAM_BITRATE if config.FFMPEG and config.STREAM_BITRATE not in ("", "0") else ""
+
+
+def ready_original(vid: str) -> Path | None:
+    if _lite() or not _indexed:
+        return None
+    path = _cached_file(vid)
+    if path and (path.suffix in PLAYABLE or not config.FFMPEG):
+        return _touch(path)
+    return None
 
 
 async def play_file(vid: str, priority: int = PLAY, drop: bool = False) -> Path:

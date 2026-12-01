@@ -13,7 +13,7 @@ export async function render() {
   let filter = 'all';
   function draw() {
     const state = usage();
-    root.querySelector('[data-usage]').textContent = t('offline_usage', { n: state.count, mb: Math.round(state.bytes / 1048576) }) + (stopReason() ? ' · ' + t('downloads_' + stopReason()) : '');
+    root.querySelector('[data-usage]').textContent = t('offline_usage', { mb: Math.round(state.bytes / 1048576) }) + (stopReason() ? ' · ' + t('downloads_' + stopReason()) : '');
     root.querySelector('[data-pause]').textContent = t(settings.downloadsPaused ? 'downloads_resume' : 'downloads_pause');
     root.querySelectorAll('[data-filter]').forEach((b) => { b.classList.toggle('is-on', b.dataset.filter === filter); b.setAttribute('aria-pressed', b.dataset.filter === filter); });
     const tracks = downloadList().filter((tr) => filter === 'all' || tr.status === filter || (filter === 'pending' && ['pending','downloading'].includes(tr.status)));
