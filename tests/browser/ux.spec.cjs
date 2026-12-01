@@ -361,7 +361,7 @@ for(const theme of ['light','dark'])test(`a track opens in the player and can be
   await page.goto('/?api=http://127.0.0.1:18761&tgWebAppStartParam='+token);
   await expect(page.locator('.fp__title')).toContainText('Song 3');
   await page.locator('.fp [data-more]').click();
-  await page.getByRole('button',{name:'Share track',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Share record',exact:true}).click();
   await expect(page.locator('.sheet.is-open .sheet__title')).toHaveText('Artist — Song 3');
   await expect(page.getByRole('button',{name:'Copy the link'})).toBeVisible();
   await expect(page.locator('.sheet')).toHaveCount(1);

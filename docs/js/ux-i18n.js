@@ -2,7 +2,7 @@
  *  i18n.js, so a key here wins over an older one of the same name. */
 export const UX = {
   ru: {
-    menu_share_track: 'Поделиться треком', share_contact: 'Отправить другу в Telegram', share_track_gone: 'Трек по этой ссылке недоступен',
+    share_record: 'Поделиться пластинкой', share_cassette: 'Поделиться кассетой', share_reel: 'Поделиться катушкой', share_cd: 'Поделиться диском', share_phonograph: 'Поделиться цилиндром', share_radio: 'Поделиться песней', share_contact: 'Отправить другу в Telegram', share_track_gone: 'Трек по этой ссылке недоступен',
     control_previous: 'Предыдущий трек', control_next: 'Следующий трек', control_play_pause: 'Воспроизведение / пауза',
     undo: 'Отменить', queue_summary: 'Далее: {n} · примерно {time}', queue_changed: 'Очередь уже изменилась',
     settings_about: 'О проекте', settings_about_hint: 'Что умеет Musique, презентация, благодарности',
@@ -110,7 +110,7 @@ export const UX = {
     about_credits: 'Звуки магнитофона — записи Joseph Sardin, BigSoundBank (CC0). Записи фонографа — Internet Archive, общественное достояние. Приёмники и машины нарисованы по мотивам, это не копии.',
   },
   en: {
-    menu_share_track: 'Share track', share_contact: 'Send to a Telegram contact', share_track_gone: 'This track is no longer available',
+    share_record: 'Share record', share_cassette: 'Share cassette', share_reel: 'Share reel', share_cd: 'Share CD', share_phonograph: 'Share cylinder', share_radio: 'Share song', share_contact: 'Send to a Telegram contact', share_track_gone: 'This track is no longer available',
     control_previous: 'Previous track', control_next: 'Next track', control_play_pause: 'Play / pause',
     undo: 'Undo', queue_summary: 'Up next: {n} · about {time}', queue_changed: 'The queue has already changed',
     settings_about: 'About', settings_about_hint: 'What Musique can do, the intro, credits',

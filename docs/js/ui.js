@@ -603,6 +603,11 @@ export async function chooseAndAddToPlaylist(track) {
   toast(t('toast_added', { name: pl.name }), 'add');
 }
 
+export function shareLabel() {
+  const mode = settings.playerMode;
+  return t('share_' + ({ turntable: 'record', 'radio-car': 'radio', 'radio-home': 'radio' }[mode] || mode));
+}
+
 export async function trackMenu(track, context = null) {
   const liked = likes.has(track.id);
   const actions = [
@@ -610,7 +615,7 @@ export async function trackMenu(track, context = null) {
     { icon: 'listPlus', label: t('menu_add_playlist'), run: 'playlist' },
     { icon: 'next2', label: t('menu_play_next'), run: 'next' },
     { icon: 'mic', label: t('menu_artist'), run: 'artist' },
-    { icon: 'send', label: t('menu_share_track'), run: 'share' },
+    { icon: 'send', label: shareLabel(), run: 'share' },
     ...(api.isGuest?.() ? [] : [{ icon: 'send', label: t('menu_send'), run: 'send' }]), // a guest has no chat with the bot
   ];
   // the full player's menu: the track already plays, and the turntable's own switches join in

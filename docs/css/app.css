@@ -31,7 +31,6 @@ body.has-mini #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var(--
 .view__back { margin: 0 0 6px -8px; }
 .view__back .ic { transform: rotate(90deg); }
 /* a guest has no chat with the bot to send a track to */
-.is-guest [data-send] { display: none; }
 
 /* rows and cards arrive one after another (restarts whenever a screen is shown again) */
 @keyframes row-in { from { opacity: 0; transform: translateY(10px); } }

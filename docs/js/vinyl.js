@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 import { player } from './player.js';
 import { heard, heardReady, likes, onSettings, radioMode, settings, toggleLike, updateSettings } from './store.js';
-import { EASE_IO, chooseAndAddToPlaylist, esc, fitMarquee, fmt, h, haptic, icon, offerLikeUndo, openArtist, reducedMotion, sheet, toast, trackMenu } from './ui.js';
+import { EASE_IO, chooseAndAddToPlaylist, esc, fitMarquee, fmt, h, haptic, icon, offerLikeUndo, openArtist, reducedMotion, sheet, shareLabel, toast, trackMenu } from './ui.js';
 import { api } from './api.js';
 import { openControlPanel } from './eq.js';
 import { initSfx, playSfx, rustle, startScratch, startSpinNoise, whoosh } from './sfx.js';
@@ -183,7 +183,7 @@ export function initFullPlayer() {
   $('[data-add]').addEventListener('click', () => player.current && chooseAndAddToPlaylist(player.current).catch(() => toast(t('toast_error'), 'error')));
   $('[data-send]').addEventListener('click', async () => {
     if (!player.current) return;
-    try { await api.send(player.current); toast(t('toast_sending'), 'send'); } catch { toast(t('toast_error'), 'error'); }
+    try { await (await import('./share.js')).shareTrack(player.current); } catch { toast(t('toast_error'), 'error'); }
   });
   $('[data-lyrics]').addEventListener('click', openLyrics);
   $('[data-like]').addEventListener('click', async () => {
@@ -231,7 +231,7 @@ export function translate() {
   if (!root) return;
   root.querySelector('.fp__kicker').textContent = t('player_now');
   root.querySelector('[data-add] span').textContent = t('pill_playlist');
-  root.querySelector('[data-send] span').textContent = t('pill_send');
+  root.querySelector('[data-send] span').textContent = shareLabel();
   root.querySelector('[data-lyrics] span').textContent = t('pill_lyrics');
   root.querySelectorAll('.dev [data-t]').forEach((n) => { n.textContent = t(n.dataset.t); }); // the decks' own printing
   syncInfo();
