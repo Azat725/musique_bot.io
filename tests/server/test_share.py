@@ -17,6 +17,20 @@ def track(n: int, artist: str = "Artist") -> dict:
 
 
 class ShareTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_cards_use_cover_audio_or_text_and_keep_track_button(self):
+        from unittest.mock import AsyncMock
+        from server import bot
+        sender = AsyncMock()
+        sender.save_prepared_inline_message.return_value.id = 'prepared'
+        song = track(1)
+        link = 'https://t.me/testbot?startapp=tr_yt_track000001'
+        for cover, audio, kind in [('https://example.org/a.jpg', None, 'photo'), ('', None, 'article'), ('', 'cached', 'audio')]:
+            with patch.object(bot, '_bot', sender), patch.object(db, 'tg_file', AsyncMock(return_value=audio)):
+                self.assertEqual(await bot.prepare_track_card({'id': 42}, {**song, 'cover': cover}, link), 'prepared')
+                args = sender.save_prepared_inline_message.await_args.kwargs
+                self.assertEqual((args['user_id'], args['result'].type), (42, kind))
+                self.assertEqual(args['result'].reply_markup.inline_keyboard[0][0].url, link)
+
     async def asyncSetUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.patch = patch.object(config, "DB_PATH", self.dir / "t.db")

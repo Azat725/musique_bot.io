@@ -466,7 +466,7 @@ SHARE_RE = r"^[A-Za-z0-9_-]{8,40}$"  # what secrets.token_urlsafe(12) makes: 16 
 
 
 @app.post("/api/track-links/{vid}")
-async def share_track(vid: str = Path(pattern=music.ID_RE.pattern), user=User):
+async def share_track(vid: str = Path(pattern=music.ID_RE.pattern), user=User, card: bool = False):
     _limit(user, "share")
     track = await music.track_meta(vid)
     if not track:
@@ -474,7 +474,15 @@ async def share_track(vid: str = Path(pattern=music.ID_RE.pattern), user=User):
     await db.save_track(track)
     token = 'tr_' + (vid.replace('.', '_', 1) if '.' in vid else 'yt_' + vid)
     mode = 'startapp' if weblogin.has_main_app else 'start'
-    return {"token": token, "url": f"https://t.me/{weblogin.bot_username}?{mode}={token}" if weblogin.bot_username else ""}
+    url = f"https://t.me/{weblogin.bot_username}?{mode}={token}" if weblogin.bot_username else ""
+    result = {"token": token, "url": url}
+    if card and url and user.get('kind') == 'telegram':
+        from .bot import prepare_track_card
+        try:
+            result['message_id'] = await prepare_track_card(user, track, url)
+        except Exception as exc:
+            log.warning('Track card unavailable: %s', type(exc).__name__)
+    return result
 
 
 @app.get("/api/track-links/{token}")

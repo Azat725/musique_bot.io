@@ -101,6 +101,28 @@ dp.include_router(router)
 _bot: Bot | None = None
 
 
+async def prepare_track_card(user: dict, track: dict, link: str) -> str:
+    from aiogram.types import (InlineQueryResultArticle, InlineQueryResultCachedAudio,
+                               InlineQueryResultPhoto, InputTextMessageContent)
+    if not _bot:
+        return ""
+    caption = f"{track['artist']} — {track['title']}"
+    label = "Открыть в Musique" if (user.get('language_code') or '').startswith('ru') else "Open in Musique"
+    common = dict(id=track['id'], reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, url=link)]]))
+    file_id = await db.tg_file(track['id'])
+    if file_id:
+        result = InlineQueryResultCachedAudio(**common, audio_file_id=file_id, caption=caption, parse_mode=None)
+    elif (cover := track.get('cover') or '').startswith('https://'):
+        result = InlineQueryResultPhoto(**common, photo_url=cover, thumbnail_url=cover, caption=caption, parse_mode=None)
+    else:
+        result = InlineQueryResultArticle(**common, title=caption, input_message_content=InputTextMessageContent(
+            message_text=caption, parse_mode=None))
+    prepared = await _bot.save_prepared_inline_message(user_id=user['id'], result=result,
+                                                       allow_user_chats=True, allow_group_chats=True, request_timeout=5)
+    return prepared.id
+
+
 def _lang(code: str | None) -> str:
     return "ru" if (code or "").lower().startswith(("ru", "uk", "be", "kk")) else "en"
 

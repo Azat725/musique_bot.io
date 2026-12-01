@@ -53,7 +53,8 @@ export function pendingTrack() {
 }
 
 export async function shareTrack(track) {
-  const { url, token } = await api.shareTrack(track.id);
+  const native = tg?.initData && tg.shareMessage && tg.isVersionAtLeast?.('8.0');
+  const { url, token, message_id } = await api.shareTrack(track.id, native);
   const link = url || `${location.origin}${location.pathname}?track=${token}`;
   const name = `${track.artist} — ${track.title}`;
   const choice = await sheet({ title: esc(name), items: [
@@ -61,6 +62,9 @@ export async function shareTrack(track) {
   ] });
   if (choice === 1) return copy(link);
   if (choice !== 0) return;
+  if (native && message_id) {
+    try { tg.shareMessage(message_id); return; } catch {}
+  }
   const send = 'https://t.me/share/url?' + new URLSearchParams({ url: link, text: name });
   if (tg?.initData && tg.openTelegramLink) tg.openTelegramLink(send);
   else window.location.assign(send);
