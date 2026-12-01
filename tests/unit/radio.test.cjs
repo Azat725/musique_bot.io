@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 
 // radio.js with its neighbours replaced by stand-ins: what the station asks of the server, and what it plays
-async function radio({ liked = [] } = {}) {
+async function radio({ liked = [], recommended = [{ id: 'server-pick' }] } = {}) {
   const calls = { recommend: 0, radio: 0, queued: null, toast: [] };
   const settings = { playerMode: 'radio-car', radioCar: 'fiat500', radioStation: '' };
   const player = { queueSession: 0, playing: false, addEventListener() {}, playQueue(tracks) { this.queue = calls.queued = tracks; this.index = 0; this.queueSession += 1; } };
@@ -12,7 +12,7 @@ async function radio({ liked = [] } = {}) {
   const mock = (obj) => new vm.SyntheticModule(Object.keys(obj), function () { Object.entries(obj).forEach(([k, v]) => this.setExport(k, v)); }, { context });
   const car = { id: 'fiat500', kind: 'car', year: 1965, country: 'it', band: 'am' };
   const deps = {
-    './api.js': mock({ api: { recommend: async () => { calls.recommend += 1; return { tracks: [{ id: 'server-pick' }] }; }, radio: async () => { calls.radio += 1; return { tracks: [{ id: 'station' }] }; } } }),
+    './api.js': mock({ api: { recommend: async () => { calls.recommend += 1; return { tracks: recommended }; }, radio: async () => { calls.radio += 1; return { tracks: [{ id: 'station' }] }; } } }),
     './player.js': mock({ player }),
     './store.js': mock({ settings, updateSettings: (patch) => Object.assign(settings, patch), likedList: async () => liked, onSettings: () => {}, radioMode: () => true }),
     './i18n.js': mock({ t: (k) => k }),
@@ -36,6 +36,12 @@ test('wave combines recommendations and favourites into fifteen unique tracks', 
   await country.radio.tune('it'); // another station does not touch the favourites
   assert.equal(country.calls.radio, 1);
   assert.equal(country.calls.queued[0].id, 'station');
+});
+
+test('a first-time listener can start Side B with an empty library', async () => {
+  const guest = await radio({ recommended: [] });
+  assert.equal(await guest.radio.startWave(), true);
+  assert.equal(guest.calls.queued[0].id, 'station');
 });
 
 test('night mode: on, off, or by the clock from 22:00 to 07:00', async () => {

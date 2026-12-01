@@ -90,6 +90,11 @@ async function waveBatch(seed, seen) {
     if (index % 4 === 3) add(liked[Math.floor(Math.random() * liked.length)]);
   });
   liked.forEach(add);
+  if (!batch.length && !seen.size) {
+    const r = receiver();
+    const starter = await api.radio(r.country, decadeOf(r)).catch(() => ({ tracks: [] }));
+    starter.tracks.forEach(add);
+  }
   return batch;
 }
 
