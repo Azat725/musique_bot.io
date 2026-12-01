@@ -4,7 +4,7 @@ import { plural, t } from '../i18n.js';
 import { player } from '../player.js';
 import { invalidatePlaylists, likedList, settings, updateSettings } from '../store.js';
 import { sharePlaylist } from '../share.js';
-import { artistsOf, byArtist, SORT_KEYS, sortTracks } from '../tracklist.js';
+import { artistsOf, byArtist, SORT_KEYS, sortTracks, tracksForArtist } from '../tracklist.js';
 import { isSaved, offline, progress as savedProgress, usage as savedUsage } from '../offline.js';
 import { confirmSheet, esc, h, haptic, icon, loader, promptName, sheet, toast, trackList } from '../ui.js';
 
@@ -22,6 +22,7 @@ async function loadTracks(p) {
       p.title = data.title || p.title;
       return data.tracks;
     }
+    case 'artist-likes': return tracksForArtist(await likedList(), p.artist);
     case 'likes': return likedList();
     case 'history': return (await api.history()).tracks;
     case 'user': {
@@ -33,13 +34,13 @@ async function loadTracks(p) {
   return [];
 }
 
-const EMPTY = { likes: 'likes_empty', history: 'history_empty' };
+const EMPTY = { 'artist-likes': 'artist_liked_empty', likes: 'likes_empty', history: 'history_empty' };
 
 /** Any list of tracks: chart, genre, favourites, history or a user playlist. */
 export async function render(params, nav) {
   const root = h(`<div class="view">
     <header class="view__head view__head--list">
-      <div class="view__kicker">${esc(params.kind === 'user' ? t('lib_playlists') : params.kind === 'album' ? t('album_kicker') : '')}</div>
+      <div class="view__kicker">${esc(params.kind === 'user' ? t('lib_playlists') : params.kind === 'artist-likes' ? params.artist.name : params.kind === 'album' ? t('album_kicker') : '')}</div>
       <h1 class="view__title">${esc(params.title)}</h1>
       <div class="view__sub"></div>
       <div class="list-actions">
@@ -193,6 +194,12 @@ export async function render(params, nav) {
   try { tracks = await loadTracks(params); } catch(error) { root.dispose(); throw error; }
   root.querySelector('.view__title').textContent = params.title;
   draw();
+  if (params.kind === 'artist-likes') {
+    scope.listen(document, 'likes-changed', async () => {
+      tracks = await loadTracks(params);
+      if (!root.disposed) draw();
+    });
+  }
   scope.listen(document, 'playlist-restored', async (e) => {
     if (e.detail === params.id || (e.detail === 'likes' && params.kind === 'likes')) { tracks = await loadTracks(params); if (!root.disposed) draw(); }
   });

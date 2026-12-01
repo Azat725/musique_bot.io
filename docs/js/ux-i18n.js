@@ -2,6 +2,8 @@
  *  i18n.js, so a key here wins over an older one of the same name. */
 export const UX = {
   ru: {
+    artist_catalog_unavailable: 'Полный каталог исполнителя пока недоступен.', artist_known_tracks: 'Доступные треки',
+    artist_liked_tracks: 'Ваши любимые треки исполнителя', artist_liked_empty: 'У вас пока нет любимых треков этого исполнителя',
     side_b_play: 'Включить Сторону Б', side_b_about: 'Что такое Сторона Б?', side_b_note: 'Любимые песни вперемешку с новыми находками. Пока вы слушаете, подборка продолжается.',
     wave_start: 'Сторона Б · начать с этого трека',
     share_record: 'Поделиться пластинкой', share_cassette: 'Поделиться кассетой', share_reel: 'Поделиться катушкой', share_cd: 'Поделиться диском', share_phonograph: 'Поделиться цилиндром', share_radio: 'Поделиться песней', share_contact: 'Отправить другу в Telegram', share_track_gone: 'Трек по этой ссылке недоступен',
@@ -112,6 +114,8 @@ export const UX = {
     about_credits: 'Звуки магнитофона — записи Joseph Sardin, BigSoundBank (CC0). Записи фонографа — Internet Archive, общественное достояние. Приёмники и машины нарисованы по мотивам, это не копии.',
   },
   en: {
+    artist_catalog_unavailable: 'The full artist catalog is currently unavailable.', artist_known_tracks: 'Available tracks',
+    artist_liked_tracks: 'Your liked songs by this artist', artist_liked_empty: 'You haven’t liked any songs by this artist yet',
     side_b_play: 'Play Side B', side_b_about: 'What is Side B?', side_b_note: 'Your favourites alongside new discoveries. The mix keeps growing as you listen.',
     wave_start: 'Side B · start with this track',
     share_record: 'Share record', share_cassette: 'Share cassette', share_reel: 'Share reel', share_cd: 'Share CD', share_phonograph: 'Share cylinder', share_radio: 'Share song', share_contact: 'Send to a Telegram contact', share_track_gone: 'This track is no longer available',

@@ -37,3 +37,20 @@ export function artistsOf(tracks) {
 
 /** Only the tracks of one artist (empty `artist` lets everything through). */
 export const byArtist = (tracks, artist) => (artist ? tracks.filter((tr) => String(tr.artist || '').trim() === artist) : tracks);
+
+/** Older likes only carry a display credit; collaborations may only carry the lead artist's ID. */
+export function tracksForArtist(tracks, { id, name }) {
+  const key = fold(name).normalize('NFC').replace(/\s+/g, ' ');
+  return tracks.filter((track) => {
+    if (id && track.artist_id === id) return true;
+    if (!key) return false;
+    const credit = fold(track.artist).normalize('NFC').replace(/\s+/g, ' ');
+    const credits = credit.split(/\s*(?:,|;|\s(?:feat\.?|ft\.?|featuring|x)\s)\s*/i);
+    const leadMatches = !id || id.startsWith('cat_') || !track.artist_id; // equal IDs already matched above
+    if (credit === key) return leadMatches;
+    return credits.some((part, index) => {
+      if (part === key) return index > 0 || leadMatches;
+      return part.split(/\s+&\s+/).some((name, i) => name === key && (index > 0 || i > 0 || leadMatches));
+    });
+  });
+}

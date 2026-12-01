@@ -1,8 +1,9 @@
+import { tracksForArtist } from '../tracklist.js';
 import { api } from '../api.js';
 import { viewScope } from '../lifecycle.js';
 import { t } from '../i18n.js';
 import { player } from '../player.js';
-import { favArtists, loadFavArtists, toggleFavArtist } from '../store.js';
+import { favArtists, likedList, loadFavArtists, toggleFavArtist } from '../store.js';
 import { cover, esc, h, haptic, icon, thumb, toast, trackList } from '../ui.js';
 
 function sectionHead(title, onAll) {
@@ -54,7 +55,15 @@ async function load(params) {
 
 /** Artist card: photo, popular tracks, albums, singles, similar artists. */
 export async function render(params, nav) {
-  const a = await load(params);
+  let a;
+  try {
+    a = await load(params);
+  } catch (error) {
+    if (error.message !== 'http-404' || !params.name) throw error;
+    const liked = tracksForArtist(await likedList().catch(() => []), params);
+    const tracks = params.track ? [params.track, ...liked.filter(tr => tr.id !== params.track.id)] : liked;
+    a = { name: params.name, tracks, partial: true };
+  }
   const listeners = a.listeners ? t('artist_listeners', { n: a.listeners }) : a.subscribers ? t('artist_subscribers', { n: a.subscribers }) : '';
   const root = h(`<div class="view artist">
     <header class="artist__head">
@@ -69,7 +78,11 @@ export async function render(params, nav) {
         <button class="icon-btn artist__fav" data-fav aria-label="${esc(t('artist_fav'))}"></button>
       </div>
     </header>
-    <div class="artist__body"></div>
+    <div class="artist__body">
+      <section class="section"><button class="btn btn--outline" data-artist-likes>
+        ${icon('heart')}${esc(t('artist_liked_tracks'))}${icon('right')}
+      </button></section>
+    </div>
   </div>`);
   const body = root.querySelector('.artist__body');
   const tracks = a.tracks || [];
@@ -77,6 +90,10 @@ export async function render(params, nav) {
   // the microphone adds the artist to the favourite artists in the Library
   const fav = root.querySelector('[data-fav]');
   const me = { id: params.id || a.id, name: a.name || params.name, cover: a.cover || '' };
+  root.querySelector('[data-artist-likes]').addEventListener('click', () => {
+    nav.push('playlist', { kind: 'artist-likes', artist: me, title: t('artist_liked_tracks') });
+  });
+  fav.hidden = !me.id;
   const syncFav = () => {
     const on = favArtists.has(me.id);
     fav.innerHTML = icon(on ? 'micFill' : 'mic');
@@ -97,10 +114,11 @@ export async function render(params, nav) {
   root.querySelector('[data-play]').addEventListener('click', () => { if (tracks.length) { haptic('medium'); player.playQueue(tracks, 0); } });
   root.querySelector('[data-shuffle]').addEventListener('click', () => { if (tracks.length) { haptic('medium'); player.playQueue(tracks, 0, { shuffle: true }); } });
 
+  if (a.partial) body.append(h(`<p class="shelf__sub">${esc(t('artist_catalog_unavailable'))}</p>`));
   if (tracks.length) {
     const s = h('<section class="section"></section>');
     const all = a.songs_id ? () => nav.push('playlist', { kind: 'yt', id: a.songs_id, title: a.name }) : null;
-    s.append(sectionHead(t('artist_popular'), all), trackList(tracks, { numbered: true }));
+    s.append(sectionHead(t(a.partial ? 'artist_known_tracks' : 'artist_popular'), all), trackList(tracks, { numbered: true }));
     body.append(s);
   }
   for (const [key, label] of [['albums', 'artist_albums'], ['singles', 'artist_singles']]) {

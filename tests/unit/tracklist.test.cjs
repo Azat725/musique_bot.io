@@ -41,3 +41,16 @@ test('artists come most frequent first (at most twelve) and the filter keeps one
   assert.equal(ids(byArtist(LIST, 'Beta')), 'ace');
   assert.equal(byArtist(LIST, ''), LIST, 'no artist chosen: everything');
 });
+
+test('artist likes respect conflicting lead IDs and preserve credited groups', async () => {
+  const { tracksForArtist } = await load();
+  const artist = { id: 'group', name: 'Group & Friends' };
+  const songs = [
+    { id: 'alias', artist_id: 'group', artist: 'Old name' },
+    { id: 'legacy', artist: '  GROUP   & Friends ' },
+    { id: 'guest', artist_id: 'other', artist: 'Other, Group & Friends' },
+    { id: 'namesake', artist_id: 'different', artist: 'Group & Friends feat. Guest' },
+    { id: 'partial', artist: 'Big Group & Friends' },
+  ];
+  assert.deepEqual(tracksForArtist(songs, artist).map((song) => song.id), ['alias', 'legacy', 'guest']);
+});

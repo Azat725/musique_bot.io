@@ -581,7 +581,7 @@ export async function openArtist(track) {
   }
   haptic('light');
   // the stored id belongs to the first artist only; the others are looked up by name
-  document.dispatchEvent(new CustomEvent('open-artist', { detail: { id: pick === 0 ? track.artist_id || '' : '', name: names[pick] } }));
+  document.dispatchEvent(new CustomEvent('open-artist', { detail: { id: pick === 0 ? track.artist_id || '' : '', name: names[pick], track } }));
 }
 
 export async function chooseAndAddToPlaylist(track) {

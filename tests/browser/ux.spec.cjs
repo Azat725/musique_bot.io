@@ -437,3 +437,47 @@ test('drive: the left and right buttons steer, the eye sits left of the middle, 
   await expect(page.locator('.drive__pedal--right')).not.toHaveClass(/is-down/);
   await page.keyboard.press('Escape');
 });
+
+for (const [lang, theme, title] of [
+  ['ru', 'dark', 'Ваши любимые треки исполнителя'],
+  ['en', 'light', 'Your liked songs by this artist'],
+]) {
+  test('artist liked songs update live in ' + lang, async ({ page }) => {
+    const artist = { id: 'channel1', name: 'Artist' };
+    const solo = { ...tracks[0], artist_id: artist.id, artist: 'Old name' };
+    const guest = { ...tracks[1], artist: 'Another feat. ARTIST', artist_id: 'another' };
+    const unrelated = { ...tracks[2], artist: 'Artist Junior' };
+    await boot(page, { lang, theme }, {
+      '/api/artist/channel1': artist,
+      '/api/likes': { tracks: [solo, guest, unrelated] },
+    });
+    await page.evaluate((detail) => document.dispatchEvent(new CustomEvent('open-artist', { detail })), artist);
+    await page.getByRole('button', { name: title }).click();
+    const body = page.locator('.list__body');
+    await expect(body).toContainText(solo.title);
+    await expect(body).toContainText(guest.title);
+    await expect(body).not.toContainText(unrelated.title);
+    await page.evaluate(async (songs) => {
+      const { setLike } = await import('/js/store.js');
+      for (const song of songs) await setLike(song, false);
+      document.dispatchEvent(new CustomEvent('likes-changed'));
+    }, [solo, guest]);
+    await expect(body.locator('.empty')).toBeVisible();
+    await page.evaluate(async (song) => {
+      const { setLike } = await import('/js/store.js');
+      await setLike(song, true);
+      document.dispatchEvent(new CustomEvent('likes-changed'));
+    }, guest);
+    await expect(body).toContainText(guest.title);
+  });
+}
+
+test('a track still opens its artist when the catalog has no profile', async ({page}) => {
+  await boot(page);
+  await page.route('**/api/artist?name=*', route => route.fulfill({status:404,json:{detail:'not found'}}));
+  await page.evaluate(async track => (await import('/js/ui.js')).openArtist(track), tracks[0]);
+  await expect(page.locator('.artist h1')).toHaveText('Artist');
+  await expect(page.locator('.artist__body')).toContainText('Available tracks');
+  await expect(page.locator('.artist .track').first()).toContainText('Song 0');
+  await expect(page.locator('[data-artist-likes]')).toBeEnabled();
+});
