@@ -121,7 +121,7 @@ class PositionIn(BaseModel):
 
 
 class ArtistIn(BaseModel):
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]{10,64}$")  # music.ARTIST_ID_RE
+    id: str = Field(pattern=rf"^(?:[A-Za-z0-9_-]{{10,64}}|{music.CATALOG_ID_PATTERN})$")
     name: str = Field(max_length=200)
     cover: str = Field(default="", max_length=1000)
 
@@ -315,7 +315,7 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
     _limit(user, "search")
     if type == "artists":
         return {"tracks": [], "more": [], "artists": await music.search_artists(q)}
-    jobs = [music.search(q, videos=type != "tracks"), music.search_more(q)]
+    jobs = [music.search(q, videos=type not in ("tracks", "songs")), music.search_more(q)]
     if type == "all":
         jobs.append(music.search_artists(q))
     tasks = [asyncio.create_task(job) for job in jobs]
@@ -378,6 +378,7 @@ async def remove_fav_artist(artist_id: str, user=User):
 @app.get("/api/artist")
 async def find_artist(name: str = "", user=User):
     """Artist id by name, for tracks saved before artist ids were kept."""
+    _limit(user, "search")
     artist_id = await music.find_artist(name)
     if not artist_id:
         raise HTTPException(404, "artist not found")
@@ -386,6 +387,7 @@ async def find_artist(name: str = "", user=User):
 
 @app.get("/api/artist/{artist_id}")
 async def artist(artist_id: str, user=User):
+    _limit(user, "search")
     data = await music.artist(artist_id)
     if not data:
         raise HTTPException(404, "artist not found")

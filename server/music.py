@@ -1,6 +1,7 @@
 """Search (YouTube Music + other sources) and audio resolution (YouTube, then SoundCloud, then other sources)."""
 import array
 import asyncio
+import base64
 import bisect
 import contextlib
 import itertools
@@ -22,7 +23,7 @@ import httpx
 import yt_dlp
 from ytmusicapi import YTMusic
 
-from . import config, db, sources
+from . import config, db, radio, sources
 
 log = logging.getLogger("musique.music")
 
@@ -39,6 +40,7 @@ _meta: dict[str, dict] = {}
 _search_cache: dict[str, tuple[float, list]] = {}
 _home_cache: tuple[float, dict] | None = None
 _collection_cache: dict[str, tuple[float, list]] = {}
+_artist_names: dict[str, str] = {}  # native search hits used when a channel page is unavailable
 _artist_cache: dict[str, tuple[float, dict | None]] = {}  # artists, albums and name lookups
 ARTIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
 ALBUM_ID_RE = re.compile(r"^MPRE[A-Za-z0-9_-]{5,60}$")
@@ -429,11 +431,24 @@ async def suggestions(query: str, limit: int = 8) -> list[str]:
     return out
 
 
+# Catalog-only artists need an ID that still resolves after a process restart.
+CATALOG_ID_PATTERN = r"cat_[A-Za-z0-9_-]{2,1067}"
+
+
+async def _catalog_tracks(name: str) -> list[dict]:
+    songs = await search(name, videos=False)
+    matches = [t for t in songs if t["artist"].casefold() == name.casefold()]
+    if matches:
+        return matches
+    matches = [t for t in await search_more(name) if t["artist"].casefold() == name.casefold()]
+    return matches or radio.ready_artist_tracks(name)
+
+
 async def search_artists(query: str, limit: int = 12) -> list[dict]:
     query = query.strip()[:200]
     if not query:
         return []
-    key = "artists:" + query.lower()
+    key = f"artists:{limit}:{query.lower()}"
     cached = _search_cache.get(key)
     if cached and time.time() - cached[0] < 600:
         return cached[1]
@@ -441,10 +456,21 @@ async def search_artists(query: str, limit: int = 12) -> list[dict]:
         found = await _once(key, lambda: asyncio.to_thread(_yt.search, query, filter="artists", limit=limit))
     except Exception as e:
         log.warning("artist search failed: %s", str(e)[:160])
-        return []
+        found = []
     out = [{"id": r["browseId"], "name": r.get("artist") or r.get("title") or "",
             "cover": _cover(r.get("thumbnails") or [], 300, crop=True), "subscribers": r.get("subscribers") or ""}
            for r in found if r.get("browseId") and ARTIST_ID_RE.match(r["browseId"])]
+    for row in out:
+        if row["name"]:
+            _artist_names[row["id"]] = row["name"]
+    _trim(_artist_names, 2000)
+    if not out:
+        tracks = await _catalog_tracks(query)
+        if not tracks:
+            return []
+        name = tracks[0]["artist"]
+        encoded = base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+        out = [{"id": "cat_" + encoded, "name": name, "cover": tracks[0]["cover"], "subscribers": ""}]
     _search_cache[key] = (time.time(), out)
     _trim(_search_cache, SEARCH_CACHE)
     return out
@@ -586,23 +612,37 @@ def _build_artist(artist_id: str) -> dict:
 
 
 async def artist(artist_id: str) -> dict | None:
-    if not ARTIST_ID_RE.match(artist_id):
+    if artist_id.startswith("cat_") and re.fullmatch(CATALOG_ID_PATTERN, artist_id):
+        encoded = artist_id[4:]
+        try:
+            name = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()
+        except ValueError:
+            return None
+        if not name.strip() or len(name) > 200:
+            return None
+        tracks = await _catalog_tracks(name)
+    elif ARTIST_ID_RE.fullmatch(artist_id):
+        profile = await _cached("artist:" + artist_id, lambda: _build_artist(artist_id))
+        if profile and profile["name"]:
+            return profile
+        tracks = [t for t in _meta.copy().values() if t.get("artist_id") == artist_id][:30]
+        if not tracks and (name := _artist_names.get(artist_id)):
+            tracks = await _catalog_tracks(name)
+    else:
         return None
-    return await _cached("artist:" + artist_id, lambda: _build_artist(artist_id))
+    if not tracks:
+        return None
+    return {"id": artist_id, "name": tracks[0]["artist"], "cover": tracks[0]["cover"],
+            "description": "", "listeners": "", "subscribers": "", "songs_id": "",
+            "tracks": tracks, "albums": [], "singles": [], "related": []}
 
 
 async def find_artist(name: str) -> str | None:
-    name = name.strip()[:120]
+    name = name.strip()[:200]
     if not name or name == "—":
         return None
-
-    def lookup() -> str | None:
-        for r in _yt.search(name, filter="artists", limit=3):
-            if r.get("browseId"):
-                return r["browseId"]
-        return None
-
-    return await _cached("find:" + name.lower(), lookup, ttl=24 * 3600)
+    rows = await search_artists(name)
+    return next((row["id"] for row in rows if row["name"].casefold() == name.casefold()), None)
 
 
 def _build_album(browse_id: str) -> dict:

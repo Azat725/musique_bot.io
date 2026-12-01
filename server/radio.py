@@ -39,6 +39,25 @@ def _key(seed: list) -> str:
     return f"{seed[0]}|{seed[1]}"
 
 
+# Fixed at startup from the station catalog. Artist pages only read resolved entries.
+_artist_seeds: dict[str, list[list]] = {}
+for decades in SEEDS.values():
+    for seeds in decades.values():
+        for seed in seeds:
+            _artist_seeds.setdefault(seed[0].casefold(), []).append(seed)
+
+
+def ready_artist_tracks(name: str) -> list[dict]:
+    tracks = {}
+    for seed in _artist_seeds.get(name.casefold(), []):
+        track = _found.get(_key(seed))
+        if isinstance(track, dict) and track["id"] not in _unplayable:
+            tracks[track["id"]] = {**track, "artist": seed[0]}
+            if len(tracks) >= 30:
+                break
+    return list(tracks.values())
+
+
 def _load() -> None:
     try:
         _found.update(json.loads(STORE.read_text(encoding="utf-8")))
