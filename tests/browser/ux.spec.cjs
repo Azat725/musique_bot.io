@@ -24,6 +24,19 @@ async function settings(page) {
   await page.locator('[data-tab="settings"]').click();
   await expect(page.locator('.settings-view')).toBeVisible();
 }
+test('Russian player action labels fit without truncation',async({page})=>{
+  await boot(page,{lang:'ru',bareDeck:true});
+  await page.evaluate(async(track)=>{const {player}=await import('/js/player.js');player.queue=[track];player.index=0;const {openPlayer}=await import('/js/vinyl.js');openPlayer();},tracks[0]);
+  const actions=page.locator('.fp__extra');
+  await actions.locator('[data-lyrics]').evaluate(button=>button.hidden=false);
+  for(const width of [320,375,490,1280]){
+    await page.setViewportSize({width,height:812});
+    await expect.poll(()=>actions.locator('.pill span').evaluateAll(labels=>labels.every(label=>{
+      const box=label.getBoundingClientRect(),button=label.parentElement.getBoundingClientRect();
+      return label.scrollWidth<=label.clientWidth+1 && box.right<=button.right && button.left>=0 && button.right<=innerWidth && button.bottom<=innerHeight+1;
+    }))).toBe(true);
+  }
+});
 test('settings apply at once: a player, its colour and a theme in one tap each',async({page})=>{
   await boot(page); await settings(page);
   await page.locator('[data-picks="playerMode"] [data-value="cd"]').click();
