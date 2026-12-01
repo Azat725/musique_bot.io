@@ -305,7 +305,7 @@ async def recommend(user=User):
 
 
 @app.get("/api/search")
-async def search(q: str = "", type: str = "all", user=User):
+async def search(q: str = "", type: str = "all", user=User, preview: bool = False):
     """type: all (artists, tracks and clips, other sources) | tracks (songs, other sources) | artists."""
     _limit(user, "search")
     if type == "artists":
@@ -313,12 +313,24 @@ async def search(q: str = "", type: str = "all", user=User):
     jobs = [music.search(q, videos=type != "tracks"), music.search_more(q)]
     if type == "all":
         jobs.append(music.search_artists(q))
-    results = await asyncio.gather(*jobs, return_exceptions=True)
+    tasks = [asyncio.create_task(job) for job in jobs]
+    pending = set(tasks)
+    if preview:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            if any(not task.exception() and task.result() for task in done):
+                break
+    ready = [task for task in tasks if task not in pending] if preview else tasks
+    values = await asyncio.gather(*ready, return_exceptions=True)
+    completed = dict(zip(ready, values))
+    results = [completed.get(task, []) for task in tasks]
+    for task in pending if preview else ():
+        task.add_done_callback(lambda finished: finished.exception() if not finished.cancelled() else None)
     if all(isinstance(result, Exception) for result in results):
         raise HTTPException(503, 'search unavailable')
     results = [[] if isinstance(result, Exception) else result for result in results]
     tracks, other = sources.exact_results(q[:200], results[0], results[1])
-    return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else []}
+    return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": bool(preview and pending)}
 
 
 @app.get("/api/why/{vid}")

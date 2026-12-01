@@ -7,6 +7,8 @@ import logging
 import shutil
 import sqlite3
 import time
+import tempfile
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -35,20 +37,35 @@ def _snapshot(dest: Path) -> None:
         src.close()
 
 
+def verify(packed: Path) -> None:
+    with tempfile.TemporaryDirectory(dir=packed.parent) as directory:
+        restored = Path(directory) / "restored.db"
+        with gzip.open(packed, "rb") as source, restored.open("wb") as target:
+            shutil.copyfileobj(source, target)
+        with closing(sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True)) as database:
+            if database.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("Restored database failed integrity check")
+            database.execute("SELECT p.name, t.title FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id LEFT JOIN tracks t ON t.id=pt.track_id LIMIT 1").fetchone()
+
+
 def create() -> Path:
     """Make a backup now; returns the new .db.gz file. Old copies beyond BACKUP_KEEP are removed."""
     if not config.DB_PATH.exists():
         raise FileNotFoundError(f"no database at {config.DB_PATH}")
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    name = datetime.now().strftime("musique-%Y-%m-%d-%H%M%S")
+    name = datetime.now().strftime("musique-%Y-%m-%d-%H%M%S-%f")
     raw = config.BACKUP_DIR / f"{name}.db"
     packed = config.BACKUP_DIR / f"{name}.db.gz"
+    temporary = packed.with_suffix(".partial")
     try:
         _snapshot(raw)
-        with raw.open("rb") as f, gzip.open(packed, "wb", compresslevel=6) as g:
+        with raw.open("rb") as f, gzip.open(temporary, "wb", compresslevel=6) as g:
             shutil.copyfileobj(f, g)
+        verify(temporary)
+        temporary.replace(packed)
     finally:
         raw.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
     for old in sorted(config.BACKUP_DIR.glob("musique-*.db.gz"))[:-max(1, config.BACKUP_KEEP)]:
         old.unlink(missing_ok=True)
     log.info("backup made: %s (%d KB)", packed.name, packed.stat().st_size // 1024)

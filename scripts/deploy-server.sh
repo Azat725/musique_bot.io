@@ -4,6 +4,8 @@ release=${1:?Pass the exact release commit}
 directory=${2:?Pass the absolute repository path}
 [[ "$release" =~ ^[0-9a-f]{40}$ ]] && [[ "$directory" == /* ]]
 cd "$directory"
+exec 9>.git/musique-deploy.lock
+flock -n 9 || { echo 'Another deployment is running.'; exit 1; }
 test -z "$(git status --porcelain --untracked-files=no)" || { echo 'Tracked files have local changes; deployment stopped.'; exit 1; }
 git fetch origin main
 git merge-base --is-ancestor "$release" origin/main
@@ -11,11 +13,20 @@ previous=$(git rev-parse HEAD)
 compose=(docker compose --env-file server/.env)
 container=$("${compose[@]}" ps -q musique)
 rollback_image=''
+if [[ -n "$container" ]] && [[ $(docker inspect -f '{{.State.Health.Status}}' "$container") == healthy ]] &&
+   git diff --quiet "$previous" "$release" -- server Dockerfile docker-compose.yml Caddyfile .dockerignore; then
+  git checkout --detach "$release"
+  echo "Healthy release: $release (frontend only)"
+  exit 0
+fi
 if [[ -n "$container" ]]; then
   old_image=$(docker inspect --format '{{.Image}}' "$container")
   rollback_image="musique-api:rollback-${previous:0:12}"
-  docker tag "$old_image" "$rollback_image"
-  "${compose[@]}" exec -T musique python -c 'import sqlite3,time; from pathlib import Path; p=Path("/data/backups"); p.mkdir(exist_ok=True); src=sqlite3.connect("/data/musique.db"); dst=sqlite3.connect(p/("predeploy-"+str(int(time.time()))+".db")); src.backup(dst); dst.close(); src.close()'
+  if ! docker tag "$old_image" "$rollback_image"; then
+    git archive "$previous" | docker build -t "$rollback_image" -
+  fi
+  docker run --rm --network none -e BOT_TOKEN=123:TEST "$rollback_image" python -c 'from server.api import app; assert app.routes' </dev/null
+  "${compose[@]}" exec -T musique python -c 'from server import backup; backup.create()' </dev/null
 fi
 rollback() {
   trap - ERR

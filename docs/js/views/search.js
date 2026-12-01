@@ -160,7 +160,14 @@ export async function render() {
     body.setAttribute('aria-busy', 'true');
     if (!body.children.length) body.innerHTML = loader();
     try {
-      const { tracks = [], more = [], artists = [] } = await api.search(q, inflight.signal, m);
+      let response = await api.search(q, inflight.signal, m, true);
+      if (my !== seq) return;
+      if (response.partial) {
+        last = { q, mode: m, ...response };
+        body.replaceChildren(results(last));
+        response = await api.search(q, inflight.signal, m);
+      }
+      const { tracks = [], more = [], artists = [] } = response;
       if (my !== seq) return;
       status.replaceChildren(); body.removeAttribute('aria-busy');
       last = { q, mode: m, tracks, more, artists };

@@ -40,4 +40,4 @@ jobs:
         run: |
           [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]] && [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
           [[ "$DEPLOY_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]] && [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$GITHUB_SHA' '$DEPLOY_DIR'" < scripts/deploy-server.sh
+          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "set -e; script=\$(mktemp); trap 'rm -f \"\$script\"' EXIT; cat > \"\$script\"; bash \"\$script\" '$GITHUB_SHA' '$DEPLOY_DIR'" < scripts/deploy-server.sh
