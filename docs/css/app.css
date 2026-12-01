@@ -937,3 +937,10 @@ body.player-open .toast { bottom: calc(24px + var(--safe-b)); }
 .ml-keys { stroke: #3A3B3E; stroke-width: 4; stroke-linecap: round; }
 :root[data-mode="dark"] .ml-glass { fill: #1C2733; }
 @media (prefers-reduced-motion: reduce) { .ml *, .ml svg * { animation: none !important; } }
+.side-b__play { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s4); background: var(--accent); color: var(--on-accent); border-radius: var(--r-md); text-align: start; }
+.side-b__play strong { flex: 1; font: inherit; font-size: 1.5rem; font-weight: 650; }
+.side-b__play:disabled { opacity: .7; }
+.side-b__disc { display: grid; place-items: center; width: 3rem; height: 3rem; border: 3px double currentColor; border-radius: 50%; }
+.side-b__disc::after { content: ''; width: .9rem; height: .9rem; border: 4px solid currentColor; border-radius: 50%; }
+.side-b summary { width: fit-content; padding-block: var(--s2); color: var(--text-2); cursor: pointer; font-size: .85rem; }
+.side-b details p { margin: 0; }

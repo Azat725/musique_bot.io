@@ -142,7 +142,7 @@ export const api = {
   /** Start /api/home during boot; the first home() call takes the request already in flight. */
   preloadHome() { homeRequest = get('/api/home'); homeRequest.catch(() => {}); },
   home() { const r = homeRequest || get('/api/home'); homeRequest = null; return r; },
-  recommend: () => get('/api/recommend'),
+  recommend: (seed) => get('/api/recommend' + (seed ? '?seed=' + encodeURIComponent(seed) : '')),
   radio: (country, decade) => get(`/api/radio?country=${encodeURIComponent(country)}&decade=${encodeURIComponent(decade)}`),
   /** The phonograph's shelf: { tracks } — 50 cylinders and early records of the 1890s–1920s. */
   phonograph: () => get('/api/phonograph'),

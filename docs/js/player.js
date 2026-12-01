@@ -201,7 +201,8 @@ class Player extends EventTarget {
   /** Get the next few tracks ready on the server, so moving on starts at once: the very next one now,
    *  the two after it in the background. Saved tracks need nothing, they play from the phone. */
   _prepareAhead() {
-    for (let k = 1; k <= PREPARE_AHEAD; k++) {
+    const ahead = this.waveSession === this.queueSession ? 1 : PREPARE_AHEAD;
+    for (let k = 1; k <= ahead; k++) {
       const tr = this.queue[this.index + k];
       if (!tr) break;
       const fx = this._fxFor(tr);

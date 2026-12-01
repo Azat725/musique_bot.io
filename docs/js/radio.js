@@ -69,20 +69,52 @@ const events = new EventTarget(); // 'tuning' (a station is being found), 'tuned
 export const radioEvents = events;
 let tuning = 0;
 
-const WAVE_MIN = 5, WAVE_FILL = 20; // favourites needed for a wave of them, and the shortest queue that is made of them
+let waveSession = -1;
+let filling = -1;
 
-/** Your wave out of the favourites: shuffled, repeated (in new orders) until the queue is long enough to listen to. Nothing is
- *  looked up: these are tracks the account already knows. Returns [] when there are too few favourites. */
-export function waveFromLikes(liked, rnd = Math.random) {
-  if (!liked || liked.length < WAVE_MIN) return [];
-  const out = [];
-  while (out.length < WAVE_FILL) {
-    const round = liked.slice();
-    for (let i = round.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [round[i], round[j]] = [round[j], round[i]]; }
-    if (out.length && round[0].id === out[out.length - 1].id) round.push(round.shift()); // not the same song twice running
-    out.push(...round);
+async function waveBatch(seed, seen) {
+  const [recommended, liked] = await Promise.all([
+    api.recommend(seed?.id).then(data => data.tracks).catch(() => []),
+    likedList().catch(() => []),
+  ]);
+  const batch = [];
+  const add = track => {
+    if (track && !seen.has(track.id) && batch.length < 15) {
+      seen.add(track.id);
+      batch.push(track);
+    }
+  };
+  if (seed && !seen.size) add(seed);
+  recommended.forEach((track, index) => {
+    add(track);
+    if (index % 4 === 3) add(liked[Math.floor(Math.random() * liked.length)]);
+  });
+  liked.forEach(add);
+  return batch;
+}
+
+async function refill() {
+  const session = player.queueSession;
+  if (session !== waveSession || filling === session || player.queue.length - player.index > 4) return;
+  filling = session;
+  try {
+    const batch = await waveBatch(player.current, new Set(player.queue.map(track => track.id)));
+    if (batch.length && player.insertUpcoming(batch, player.queue.length, session) && player.audio.ended) player.next(true);
+  } finally {
+    if (filling === session) filling = -1;
   }
-  return out;
+}
+
+export async function startWave(seed) {
+  const seq = ++tuning, session = player.queueSession;
+  const tracks = await waveBatch(seed, new Set());
+  if (seq !== tuning || session !== player.queueSession || !tracks.length) return false;
+  player.playQueue(tracks);
+  if (session === player.queueSession) return false;
+  waveSession = player.waveSession = player.queueSession;
+  player.addEventListener('track', refill);
+  refill();
+  return true;
 }
 
 /** Tune in a station: its songs (the country's decade, in a fresh order) start playing. */
@@ -93,8 +125,13 @@ export async function tune(id = settings.radioStation || receiver().country) {
   updateSettings({ radioStation: id });
   events.dispatchEvent(new CustomEvent('tuning', { detail: { id } }));
   try {
-    const wave = id === 'mine' ? waveFromLikes(await likedList().catch(() => [])) : []; // the favourites, or the server's pick if there are too few
-    const { tracks = [] } = wave.length ? { tracks: wave } : id === 'mine' ? await api.recommend() : await api.radio(id, decadeOf(r));
+    if (id === 'mine') {
+      if (!await startWave(player.current)) throw new Error('empty');
+      onAirSession = player.queueSession;
+      events.dispatchEvent(new CustomEvent('tuned', { detail: { id } }));
+      return true;
+    }
+    const { tracks = [] } = await api.radio(id, decadeOf(r));
     if (seq !== tuning) return false; // tuned elsewhere meanwhile
     if (!tracks.length) throw new Error('empty');
     player.playQueue(tracks, 0);
@@ -102,7 +139,7 @@ export async function tune(id = settings.radioStation || receiver().country) {
     events.dispatchEvent(new CustomEvent('tuned', { detail: { id } }));
     return true;
   } catch {
-    if (seq !== tuning) return false;
+    if (seq !== tuning && id !== 'mine') return false;
     events.dispatchEvent(new CustomEvent('failed', { detail: { id } }));
     toast(t(id === 'mine' ? 'radio_mine_empty' : 'radio_no_match'), 'error');
     return false;

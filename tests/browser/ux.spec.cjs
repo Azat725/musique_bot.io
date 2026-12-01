@@ -20,6 +20,18 @@ async function boot(page,patch={},api={}) {
   await expect(page.locator('#nav')).toBeVisible();
   await expect(page.locator('.boot')).toHaveCount(0);
 }
+test('Side B follows recommendations, plays a mix and remembers collapsed help',async({page})=>{
+  await boot(page);
+  const card=page.locator('.section--later + .side-b');
+  await expect(card.locator('details p')).toBeVisible();
+  await card.locator('summary').click();
+  await expect(card.locator('details p')).toBeHidden();
+  await page.reload();
+  await expect(card.locator('summary')).toBeVisible();
+  await expect(card.locator('details p')).toBeHidden();
+  await card.getByRole('button',{name:'Play Side B'}).click();
+  await expect.poll(()=>page.evaluate(async()=>(await import('/js/player.js')).player.queue.length)).toBeGreaterThan(0);
+});
 async function settings(page) {
   await page.locator('[data-tab="settings"]').click();
   await expect(page.locator('.settings-view')).toBeVisible();

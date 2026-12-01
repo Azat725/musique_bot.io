@@ -615,6 +615,7 @@ export async function trackMenu(track, context = null) {
     { icon: 'listPlus', label: t('menu_add_playlist'), run: 'playlist' },
     { icon: 'next2', label: t('menu_play_next'), run: 'next' },
     { icon: 'mic', label: t('menu_artist'), run: 'artist' },
+    { icon: 'next2', label: t('wave_start'), run: 'wave' },
     { icon: 'send', label: shareLabel(), run: 'share' },
     ...(api.isGuest?.() ? [] : [{ icon: 'send', label: t('menu_send'), run: 'send' }]), // a guest has no chat with the bot
   ];
@@ -643,6 +644,7 @@ export async function trackMenu(track, context = null) {
       case 'playlist': await chooseAndAddToPlaylist(track); break;
       case 'next': player.playNext(track); toast(t('toast_next'), 'next'); break;
       case 'artist': await openArtist(track); break;
+      case 'wave': if (!await (await import('./radio.js')).startWave(track)) toast(t('radio_mine_empty'), 'error'); break;
       case 'share': await (await import('./share.js')).shareTrack(track); break;
       case 'send': await api.send(track); toast(t('toast_sending'), 'send'); break;
       case 'sleep': case 'bare': return actions[i].run; // the player handles its own switches

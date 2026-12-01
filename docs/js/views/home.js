@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { viewScope } from '../lifecycle.js';
-import { countryName, decadeOf, frequency, onAir, openReceivers, receiver, receiverArt, stations, tune } from '../radio.js';
+import { countryName, decadeOf, frequency, onAir, openReceivers, receiver, receiverArt, startWave, stations, tune } from '../radio.js';
 import { t } from '../i18n.js';
 import { player } from '../player.js';
 import { onSettings, phonoMode, radioMode, settings } from '../store.js';
@@ -115,6 +115,24 @@ export async function render(_, nav) {
   // 'For you' comes in its own request so the page never waits for it
   const forYou = h(`<section class="section section--later">${loader()}</section>`);
   body.append(forYou);
+  const side = h(`<section class="section side-b">
+    <button class="side-b__play" aria-label="${esc(t('side_b_play'))}"><i class="side-b__disc" aria-hidden="true"></i><strong>${esc(t('station_mine'))}</strong>${icon('play')}</button>
+    <details><summary>${esc(t('side_b_about'))}</summary><p class="shelf__sub">${esc(t('side_b_note'))}</p></details>
+  </section>`);
+  const details = side.querySelector('details');
+  try { details.open = localStorage.getItem('musique.side-b-help') !== 'closed'; } catch { details.open = true; }
+  details.addEventListener('toggle', () => {
+    try { localStorage.setItem('musique.side-b-help', details.open ? 'open' : 'closed'); } catch {}
+  });
+  const play = side.querySelector('button');
+  play.addEventListener('click', async () => {
+    play.disabled = true;
+    haptic('light');
+    try {
+      if (!await startWave(player.current || data.recent?.[0])) toast(t('radio_mine_empty'), 'error');
+    } finally { play.disabled = false; }
+  });
+  body.append(side);
   async function loadRecommendations() {
     forYou.setAttribute('aria-busy','true');
     try {

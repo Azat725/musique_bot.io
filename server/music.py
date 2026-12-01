@@ -973,7 +973,7 @@ def growing_file(vid: str):
         return None
     try:
         ext, length = (config.CACHE_DIR / f'{vid}.size').read_text().split()
-        if ext not in ('.m4a', '.mp3') or not length.isdecimal() or int(length) <= 0:
+        if ext not in ('.m4a', '.mp3') or not length.isdecimal() or (int(length) == 0 and ext != '.mp3'):
             return None
         stream = (config.CACHE_DIR / f'{vid}{ext}.part').open('rb')
         return stream, int(length), mime_for(ext[1:]), job.task

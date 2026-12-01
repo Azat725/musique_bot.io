@@ -300,8 +300,13 @@ async def phonograph(user=User):
 
 
 @app.get("/api/recommend")
-async def recommend(user=User):
-    return {"tracks": await music.recommend(await db.history(user["id"], 10))}
+async def recommend(user=User, seed: str = ""):
+    history = await db.history(user["id"], 10)
+    if seed:
+        _limit(user, 'search')
+        if music.YT_ID_RE.fullmatch(seed):
+            history = [{'id': seed}, *[track for track in history if track['id'] != seed]]
+    return {"tracks": await music.recommend(history)}
 
 
 @app.get("/api/search")
@@ -676,11 +681,14 @@ def _early_audio(vid: str, request: Request):
     start = int(match[1]) if match else 0
     end = min(int(match[2]), length - 1) if match and match[2] else length - 1
     available = os.fstat(stream.fileno()).st_size
-    if start > end or available <= start or available > length:
+    unknown = length == 0
+    if (unknown and requested not in ('', 'bytes=0-')) or (not unknown and (start > end or available > length)) or available <= start:
         stream.close()
         return None
     headers = {'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Length': str(end - start + 1)}
-    if match:
+    if unknown:
+        headers = {'Cache-Control': 'private, no-store', 'Accept-Ranges': 'none'}
+    elif match:
         headers['Content-Range'] = f'bytes {start}-{end}/{length}'
     stream.seek(start)
     _early_readers.add(stream)
@@ -692,20 +700,22 @@ def _early_audio(vid: str, request: Request):
     async def chunks():
         remaining = end - start + 1
         try:
-            while remaining:
-                chunk = await asyncio.to_thread(stream.read, min(65536, remaining))
+            while unknown or remaining:
+                chunk = await asyncio.to_thread(stream.read, 65536 if unknown else min(65536, remaining))
                 if chunk:
                     remaining -= len(chunk)
                     yield chunk
                 elif download.done():
                     if os.fstat(stream.fileno()).st_size <= stream.tell():
+                        if unknown and download.result() and os.path.samefile(stream.fileno(), download.result()):
+                            break
                         raise IOError('source ended before the requested audio range')
                 else:
                     await asyncio.sleep(.1)
         finally:
             close()
 
-    return StreamingResponse(chunks(), status_code=206 if match else 200, media_type=mime,
+    return StreamingResponse(chunks(), status_code=206 if match and not unknown else 200, media_type=mime,
                              headers=headers, background=BackgroundTask(close))
 
 

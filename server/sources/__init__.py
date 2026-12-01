@@ -164,8 +164,11 @@ def stream_to(url: str, dest: Path, headers: dict | None = None) -> Path:
             marker = dest.with_suffix('.size')
             length = r.headers.get('content-length', '')
             try:
-                if length.isdigit() and int(length) >= 10000 and r.headers.get('content-encoding', 'identity') == 'identity':
-                    marker.write_text(f'{dest.suffix} {length}')
+                if r.headers.get('content-encoding', 'identity') == 'identity':
+                    if not length and dest.suffix == '.mp3':
+                        marker.write_text('.mp3 0')
+                    elif length.isdigit() and int(length) >= 10000:
+                        marker.write_text(f'{dest.suffix} {length}')
                 for chunk in r.iter_bytes(65536):
                     f.write(chunk)
             finally:
