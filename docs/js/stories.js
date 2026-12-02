@@ -37,6 +37,8 @@ const SLIDES = [
   // music you can touch: one machine after another takes the record's place
   { key: 'st_hero', tone: 'navy', art: () => `<div class="sx-hero">${record('sx-spin')}
     <div class="sx-orbit">${PLAYERS.map((m, i) => `<span class="sx-orbit__item" style="--i:${i}">${icon('pm_' + m)}</span>`).join('')}</div></div>` },
+  { key: 'st_side', tone: 'cream', art: () => `<div class="sx-sleeve" aria-hidden="true">${record('sx-spin')}
+    <div class="sx-sleeve__front"><b>B</b><span>Musique</span></div></div>` },
   // the radio as a time machine: a car of its time under the rain, the dial running through the decades
   { key: 'st_radio', tone: 'vinyl', art: () => { const r = receiverById('fiat500');
     return `<div class="sx-radio"><div class="sx-radio__car"><span class="sx-radio__glass"><i></i><i></i></span>${receiverArt(r)}</div>
@@ -85,7 +87,7 @@ const SLIDES = [
   },
   {
     key: 'st4', tone: 'cream',
-    art: () => `<div class="sx-grid">${[['heart', 'lib_likes'], ['shelf', 'lib_playlists'], ['clock', 'lib_history'], ['offline', 'st_offline']]
+    art: () => `<div class="sx-grid">${[['heart', 'lib_likes'], ['shelf', 'lib_playlists'], ['plus', 'upload_mp3'], ['micFav', 'lib_artists']]
       .map(([ic, key], i) => `<div class="sx-tile" style="--d:${i * 0.1}s">${icon(ic)}<span>${esc(t(key))}</span></div>`).join('')}</div>`,
   },
   {

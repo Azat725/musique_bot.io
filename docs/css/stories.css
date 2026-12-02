@@ -198,3 +198,10 @@
 .sx-pick__item .ic { width: 30px; height: 30px; flex: none; stroke-width: 1.4; }
 .sx-pick__item.is-on { background: #F8F1E3; color: var(--navy); }
 @media (prefers-reduced-motion: reduce) { .sx-orbit, .sx-orbit__item .ic, .sx-radio__glass i, .sx-radio__drive .ic { animation: none; } }
+
+/* A record halfway out of its printed sleeve. */
+.sx-sleeve { width: min(78vw, 360px, 52vh); aspect-ratio: 1.4; position: relative; }
+.sx-sleeve .sx-record { position: absolute; width: 70%; right: 0; top: 1%; }
+.sx-sleeve__front { position: absolute; inset: 0 auto 0 0; aspect-ratio: 1; background: var(--bordeaux); color: var(--cream); padding: var(--s4); display: grid; align-content: space-between; text-align: left; box-shadow: 3px 2px 0 var(--navy); }
+.sx-sleeve__front b { font: 600 clamp(56px, 16vw, 100px)/1 var(--font-serif); }
+.sx-sleeve__front span { border-top: 3px double currentColor; padding-top: var(--s2); font-family: var(--font-serif); }
