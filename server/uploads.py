@@ -29,6 +29,8 @@ def original(vid):
 
 
 def _inspect(path):
+    if path.stat().st_size < 4:  # even a single MPEG audio frame needs a four-byte header
+        raise UploadError(422, "Invalid MP3 audio")
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mp3",
@@ -40,6 +42,8 @@ def _inspect(path):
         if len(audio) != 1 or audio[0]["codec_name"] != "mp3" or not 1 <= duration <= 36000:
             raise ValueError()
         return duration, info["format"].get("tags", {})
+    except FileNotFoundError:
+        raise UploadError(503, "MP3 validation is unavailable") from None
     except (ValueError, KeyError, OverflowError, subprocess.SubprocessError):
         raise UploadError(422, "Invalid MP3 audio") from None
 
