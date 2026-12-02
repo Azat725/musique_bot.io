@@ -8,11 +8,11 @@
 .drive__view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* the top of the dashboard, carried across the whole width so the car has a body beyond the drawing */
 .drive__cowl { position: absolute; left: 0; right: 0; bottom: 0; height: var(--dh); background: var(--base); box-shadow: 0 -2px 0 #00000066; }
-.drive__dash { position: absolute; left: var(--dl, 0px); bottom: 0; width: var(--dw); height: var(--dh); --u: calc(var(--dw) / 400); }
+.drive__dash { position: absolute; left: var(--dl, 0px); top: calc(100% - var(--dh)); width: var(--dw); height: calc(var(--dw) * .525); --u: calc(var(--dw) / 400); }
 .drive__dash > svg { display: block; width: 100%; height: 100%; }
-.drive__wheel { position: absolute; width: calc(var(--dw) * .64); aspect-ratio: 1; left: calc(var(--dl, 0px) + var(--dw) * .21 - var(--dw) * .32); bottom: calc(var(--dh) * -.08 - var(--dw) * .32); pointer-events: none; }
+.drive__wheel { position: absolute; width: calc(var(--dw) * .48); aspect-ratio: 1; left: var(--pivot); transform: translateX(-50%) scaleY(.91); top: calc(100% - var(--dh)); pointer-events: none; }
 .drive__wheelart { position: absolute; inset: 0; will-change: transform; }
-.drive__wheelart svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 .6px #E8E0CC) drop-shadow(0 0 .6px #E8E0CC); } /* a thin light edge: a black wheel on a black dash would vanish */
+.drive__wheelart svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 0 #93908a) drop-shadow(1px 3px 1px #0007); } /* a thin light edge: a black wheel on a black dash would vanish */
 
 /* the radio on the dashboard: its dial or display shows the station; pressed and held for 2.5 s it tunes the next one */
 .dv-radio { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 6%; padding: 0 4%; overflow: visible; border-radius: calc(var(--dw) * .008); cursor: pointer; touch-action: none;
@@ -39,17 +39,17 @@
 
 /* the pedals and the two small buttons, on the right edge */
 .drive__pedals { position: absolute; right: max(var(--gutter), env(safe-area-inset-right)); bottom: max(var(--s3), env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: var(--s3); }
-.drive__pedal { position: relative; width: clamp(64px, 11vw, 96px); border-radius: var(--r-md); background: #1A1E27; color: #F3E7D3; box-shadow: inset 0 0 0 2px #FFFFFF26; touch-action: none; transition: transform .08s; display: grid; place-items: end center; padding-bottom: var(--s2); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.drive__pedal { position: relative; width: clamp(44px, 7vw, 72px); border-radius: var(--r-md); background: #141921c9; color: #F3E7D3; box-shadow: inset 0 0 0 2px #FFFFFF26; touch-action: none; transition: transform .08s; display: grid; place-items: end center; padding-bottom: var(--s2); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .drive__steer { position: absolute; left: max(var(--gutter), env(safe-area-inset-left)); bottom: max(var(--s3), env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: var(--s3); }
-.drive__steer .drive__pedal { height: clamp(96px, 28vh, 140px); place-items: center; padding: 0; }
+.drive__steer .drive__pedal { height: clamp(44px, 14vh, 68px); place-items: center; padding: 0; }
 .drive__steer .drive__pedal::before { display: none; }
 .drive__pedal svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .drive__pedal--right svg { transform: scaleX(-1); }
-.drive__pedal--gas { height: clamp(112px, 34vh, 168px); }
-.drive__pedal--brake { height: clamp(84px, 24vh, 124px); }
+.drive__pedal--gas { height: clamp(52px, 20vh, 88px); }
+.drive__pedal--brake { height: clamp(44px, 15vh, 70px); }
 .drive__pedal::before { content: ''; position: absolute; left: 14%; right: 14%; top: 14%; height: 34%; border-top: 3px solid #FFFFFF2E; border-bottom: 3px solid #FFFFFF2E; border-radius: 3px; }
 .drive__pedal.is-down { transform: translateY(3px) scale(.97); background: var(--accent); color: var(--on-accent); }
-.drive__tools { position: absolute; right: max(var(--gutter), env(safe-area-inset-right)); bottom: calc(max(var(--s3), env(safe-area-inset-bottom)) + clamp(112px, 34vh, 168px) + var(--s3)); display: flex; gap: var(--s2); }
+.drive__tools { position: absolute; right: max(var(--gutter), env(safe-area-inset-right)); bottom: calc(max(var(--s3), env(safe-area-inset-bottom)) + clamp(52px, 20vh, 88px) + var(--s3)); display: flex; gap: var(--s2); }
 .drive__tool { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #1A1E27; color: #F3E7D3; box-shadow: inset 0 0 0 2px #FFFFFF26; touch-action: none; }
 .drive__tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .drive__env { position: absolute; left: max(var(--gutter), env(safe-area-inset-left)); top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px) + var(--s3) + 56px); display: flex; flex-direction: column; gap: var(--s2); }
@@ -89,3 +89,10 @@ button.dv-radio { appearance: none; border: 0; text-align: start; --size: var(--
 .drive__station { position: relative; }
 .drive__station select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .drive__station:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.drive__glass { position: absolute; inset: 0 0 var(--dh); pointer-events: none; }
+.drive__glass svg { display: block; width: 100%; height: 100%; }
+.drive__blade { transform-box: fill-box; transform-origin: left bottom; }
+.drive.is-raining .drive__blade { animation: dv-wipe 1.8s ease-in-out infinite alternate; }
+@keyframes dv-wipe { 0%, 15% { transform: rotate(0); } 100% { transform: rotate(-48deg); } }
+.drive__cowl::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--s2); background: #373737; border-top: 2px solid #5a5a58; }

@@ -28,11 +28,27 @@ export function mountDash(box, wheelBox, r) {
   const { dash, wheel } = dashParts(r);
   const [sx, sy, sw, sh, type] = r.screen;
   const kind = type.startsWith('lcd') ? 'lcd' : type, tone = type.includes('-') ? type.split('-')[1] : '';
-  box.innerHTML = `<svg viewBox="0 30 400 210" aria-hidden="true">${dash}</svg>
+  // Stretch only the outer strip of the fascia. Dials, knobs and the radio keep their proportions.
+  box.innerHTML = `<svg viewBox="0 30 400 210" aria-hidden="true" overflow="visible">
+      <defs><g id="dv-fascia">${dash}</g></defs>
+      <svg x="-400" y="30" width="400" height="210" viewBox="0 30 1 210" preserveAspectRatio="none"><use href="#dv-fascia"/></svg>
+      <svg x="400" y="30" width="400" height="210" viewBox="399 30 1 210" preserveAspectRatio="none"><use href="#dv-fascia"/></svg>
+      <use href="#dv-fascia"/>
+      <path d="M408 93h112l-6 69h-99z" fill="#121416" fill-opacity=".09" stroke="#181a1b" stroke-opacity=".38"/>
+      <path d="M454 100h22" stroke="#babbb6" stroke-width="3" stroke-linecap="round"/>
+      <g fill="#28292b" stroke="#707171" stroke-width="1">
+        <rect x="-89" y="58" width="57" height="19" rx="4"/>
+        <rect x="443" y="58" width="57" height="19" rx="4"/>
+        <path d="M-84 64h47m-47 6h47m485-6h47m-47 6h47"/>
+      </g>
+    </svg>
     <button type="button" class="dv-radio dv-radio--${kind} ${tone ? 'dv-radio--' + tone : ''}" style="left:${sx / 4}%;top:${(sy - 30) / 2.1}%;width:${sw / 4}%;height:${sh / 2.1}%">
       ${kind === 'dial' ? dialScale(r) : ''}<span class="dv-radio__a"></span><span class="dv-radio__b"><span></span></span><i class="dv-radio__needle"></i><i class="dv-radio__bar"></i></button>
     <div class="dv-lamps"><span class="dv-lamp dv-lamp--lights" data-lamp="lights"></span><span class="dv-lamp dv-lamp--brake" data-lamp="brake"></span></div>`;
-  wheelBox.innerHTML = `<svg viewBox="-28 148 240 240" aria-hidden="true">${wheel}</svg>`;
+  wheelBox.innerHTML = `<svg viewBox="-28 148 240 240" aria-hidden="true">${wheel}
+    <circle cx="92" cy="268" r="20" fill="#000" fill-opacity=".15" stroke="#fff" stroke-opacity=".28" stroke-width="1.5"/>
+    <path d="M79 259q13-8 26 0" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+    </svg>`;
   const needles = [...box.querySelectorAll('.rx-needle')];
   if (SWAP.has(r.id) && needles.length > 1) needles.reverse();
   const segs = { speed: [...box.querySelectorAll('.rx-seg[data-bar="speed"]')], rev: [...box.querySelectorAll('.rx-seg[data-bar="rev"]')] };
@@ -68,6 +84,8 @@ export function mountDash(box, wheelBox, r) {
   showRadio();
 
   return {
+    // Some vintage dashboards put a clock or the main dial in the centre console.
+    seat: Math.max(70, Math.min(115, parseFloat(needles[0]?.style.transformOrigin) || 92)) / 400,
     radio: screen,
     holdMs: HOLD_MS,
     /** Called every frame: { car, kmh, lights, hand }. */

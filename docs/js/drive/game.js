@@ -58,6 +58,13 @@ function start(mode = 'free') {
   const { base } = dashParts(r);
   const root = h(`<div class="drive" role="dialog" aria-modal="true" aria-label="${esc(t('drive_title'))}" style="--base:${base}">
     <canvas class="drive__view" aria-hidden="true"></canvas>
+    <div class="drive__glass" aria-hidden="true">
+      <svg viewBox="0 0 1000 300" preserveAspectRatio="none">
+        <path fill="#25272A" d="M0 0H19L84 290L64 300H0ZM1000 0H981L916 290L936 300H1000Z"/>
+        <path fill="#515253" d="M19 0H25L90 288L84 290ZM981 0H975L910 288L916 290Z"/>
+        <g class="drive__blade"><path d="M85 300l89-12 160-5" fill="none" stroke="#181A1B" stroke-width="4"/><path d="M155 290l210-10" stroke="#313335" stroke-width="5"/></g>
+        <g class="drive__blade"><path d="M525 300l89-12 160-5" fill="none" stroke="#181A1B" stroke-width="4"/><path d="M595 290l210-10" stroke="#313335" stroke-width="5"/></g>
+      </svg></div>
     <div class="drive__cowl"></div>
     <div class="drive__dash"></div>
     <div class="drive__wheel"><div class="drive__wheelart"></div></div>
@@ -121,6 +128,7 @@ function start(mode = 'free') {
     renderer.setEnv(env);
     const tb = $('[data-env-time]'), rb = $('[data-env-rain]');
     tb.innerHTML = ENV_ICONS[env.time]; tb.setAttribute('aria-label', `${t('drive_time')}: ${t('drive_t_' + env.time)}`);
+    root.classList.toggle('is-raining', env.rain);
     rb.classList.toggle('is-on', env.rain); rb.setAttribute('aria-pressed', String(env.rain));
     if (env.rain && !rainAudio && !document.hidden) rainAudio = startCarAmbience({ rain: true });
     else if (!env.rain && rainAudio) { rainAudio(); rainAudio = null; }
@@ -147,14 +155,16 @@ function start(mode = 'free') {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) radio.addEventListener(type, stopHold);
 
-  // the size of everything follows the screen: the dashboard is 40 % of its height, as wide as its drawing is
   const layout = () => {
-    const dh = Math.min(innerHeight * 0.4, (innerWidth * 210) / 400), dw = (dh * 400) / 210;
-    // the driver sits at the left: the wheel is in front of the eye, which looks along the road from left of the middle, and the
-    // rest of the dashboard and the road stretch away to the right
-    const dl = Math.max(0, Math.min(innerWidth - dw, innerWidth * 0.4 - dw * 0.21));
-    root.style.setProperty('--dw', `${dw}px`); root.style.setProperty('--dh', `${dh}px`); root.style.setProperty('--dl', `${dl}px`);
-    renderer.setView((dl + dw * 0.21) / innerWidth);
+    const dh = innerHeight * 0.39;
+    const dw = Math.min(innerWidth * 0.72, dh * 2.9);
+    const eye = 0.30 + dash.seat * 0.20;
+    const dl = innerWidth * eye - dw * dash.seat;
+    root.style.setProperty('--dw', `${dw}px`);
+    root.style.setProperty('--dh', `${dh}px`);
+    root.style.setProperty('--dl', `${dl}px`);
+    root.style.setProperty('--pivot', `${eye * 100}%`);
+    renderer.setView(eye);
     paused = innerWidth < innerHeight && innerWidth < 820; // a phone held upright: asks to turn it
     root.classList.toggle('is-portrait', paused);
     renderer.resize();
