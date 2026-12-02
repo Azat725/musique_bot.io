@@ -1,0 +1,25 @@
+@media (min-width: 1000px) {
+  .home .hero { align-items: flex-start; text-align: start; padding-block: var(--s4); }
+  .home .hero .brand { display: none; }
+  .home .hero__title { margin: 0; color: var(--heading); font: 600 clamp(2rem, 3vw, 3.25rem)/1.15 var(--font-serif); }
+  .home .section__head { margin-bottom: var(--s3); }
+  .home .section__title { font-size: clamp(1.3rem, 1.65vw, 1.8rem); }
+  .home .cards { margin-inline: 0; padding: var(--s1); gap: var(--s4); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .home .card { flex: 0 0 clamp(132px, 12vw, 208px); min-width: 0; scroll-margin-left: var(--s1); }
+  .home .card__cover { width: 100%; height: auto; aspect-ratio: 1; }
+  .home .cover--empty { position: relative; background: var(--surface-2); }
+  .home .cover--empty::before { content: ''; position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%; background: var(--vinyl); box-shadow: inset 0 0 0 1px var(--groove-strong), inset 0 0 0 6px var(--vinyl), inset 0 0 0 7px var(--groove-strong), inset 0 0 0 12px var(--vinyl), inset 0 0 0 13px var(--groove-strong); }
+  .home .cover--empty .ic { z-index: 1; width: 24%; height: auto; padding: 5%; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+  .home .card:nth-child(3n+2) .cover--empty .ic { background: var(--heading); color: var(--bg); }
+  .home .card__title { font-size: 1rem; }
+  .home__recent .cards { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: calc((100% - var(--s4) * 2) / 3); gap: var(--s2) var(--s4); }
+  .home__recent .card { display: grid; grid-template-columns: auto minmax(0,1fr); grid-template-rows: 1fr 1fr; align-items: end; gap: 0 var(--s3); padding-inline-end: var(--s3); overflow: hidden; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .home__recent .card__cover { grid-row: span 2; width: clamp(54px, 4vw, 76px); align-self: stretch; border-radius: 0; }
+  .home__recent .card__title, .home__recent .card__artist { margin: 0; max-width: 100%; }
+  .home__recent .card__artist { align-self: start; }
+  .home .card:hover .card__title { text-decoration: underline; }
+  .home .side-b__play { position: relative; isolation: isolate; overflow: hidden; min-height: 7rem; padding: var(--s5) var(--s6); }
+  .home .side-b__play strong { font: 600 2.4rem/1.1 var(--font-serif); }
+  .home .side-b__disc { position: absolute; z-index: -1; width: 15rem; height: 15rem; right: 12%; top: -3rem; opacity: .35; outline: 1px solid currentColor; outline-offset: 6px; }
+  .home .side-b__disc::after { width: 5rem; height: 5rem; border: 1rem double currentColor; outline: 1px solid currentColor; outline-offset: 1rem; }
+}

@@ -15,19 +15,18 @@ function greeting() {
 }
 
 function cards(tracks) {
-  const row = h('<div class="cards"></div>');
-  tracks.forEach((tr, i) => {
-    const card = h(`<button class="card">
+  const buttons = tracks.map(tr => `<button class="card">
       ${cover(tr.cover, 'card__cover', 400)}
       <span class="card__title">${esc(tr.title)}</span>
       <span class="card__artist">${esc(tr.artist)}</span>
-    </button>`);
+    </button>`).join('');
+  const row = h(`<div class="cards">${buttons}</div>`);
+  Array.from(row.children).forEach((card, i) => {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.card__artist')) { openArtist(tr); return; }
+      if (e.target.closest('.card__artist')) { openArtist(tracks[i]); return; }
       haptic('light');
       player.playQueue(tracks, i);
     });
-    row.append(card);
   });
   return row;
 }
@@ -43,7 +42,7 @@ function sectionHead(title, onAll) {
 }
 
 export async function render(_, nav) {
-  const root = h(`<div class="view">
+  const root = h(`<div class="view home">
     <header class="hero">
       <div class="brand">${brandMark()}<span class="brand__name">Musique</span></div>
       <h1 class="hero__title">${esc(greeting())}</h1>
@@ -88,7 +87,7 @@ export async function render(_, nav) {
       <div class="radio-card__meta"><span class="view__kicker">${esc(t('radio_era_of', { d: decadeOf(r) }))}</span>
         <h2 class="section__title">${esc(r.name)}</h2><p class="shelf__sub">${r.year} · ${esc(countryName(r.country, r))} · ${esc(r.unit)}</p></div>
       <div class="radio-card__stations" role="group" aria-label="${esc(t('radio_stations'))}">${stations(r).map((id) => `<button class="chip radio-chip" data-station="${id}">
-        <b>${esc(id === 'mine' ? t('station_mine_short') : countryName(id, r))}</b><small>${esc(frequency(id, r).text)}</small></button>`).join('')}</div>
+        <b>${esc(id === 'mine' ? t('radio_personal_station') : countryName(id, r))}</b><small>${esc(frequency(id, r).text)}</small></button>`).join('')}</div>
       <div class="radio-card__actions"><button class="btn btn--accent" data-tune>${icon('play')}<span>${esc(t('radio_start'))}</span></button>
         <button class="btn btn--outline" data-change>${esc(t('radio_change'))}</button></div>`;
       mark();
@@ -107,7 +106,7 @@ export async function render(_, nav) {
   }
 
   if (data.recent?.length) {
-    const s = h('<section class="section"></section>');
+    const s = h('<section class="section home__recent"></section>');
     s.append(sectionHead(t('home_recent'), openList(t('home_recent'), data.recent)), cards(data.recent));
     body.append(s);
   }

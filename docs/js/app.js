@@ -2,7 +2,7 @@ import { api, inTelegram } from './api.js';
 import { setLang, setLook, t } from './i18n.js';
 import { player } from './player.js';
 import { likes, loadHeard, loadLikes, onSettings, phonoMode, settings, syncCloudSettings, tapeMode, toggleLike, updateSettings } from './store.js';
-import { EASE_IO, confirmSheet, cover, esc, fitMarquee, h, haptic, icon, loader, markPlaying, offerLikeUndo, openArtist, reducedMotion, tg, toast } from './ui.js';
+import { EASE_IO, brandMark, confirmSheet, cover, esc, fitMarquee, h, haptic, icon, loader, markPlaying, offerLikeUndo, openArtist, reducedMotion, tg, toast } from './ui.js';
 import { initFx } from './graph.js';
 import { initOffline, syncOffline } from './offline.js';
 import { initSync } from './sync.js';
@@ -173,8 +173,8 @@ function transition(next, dir) {
     return;
   }
   const move = reducedMotion() ? MOVES.tab : MOVES[dir];
-  const top = prev.getBoundingClientRect().top;
-  Object.assign(prev.style, { position: 'fixed', top: `${top}px`, left: '0', right: '0', zIndex: '1', pointerEvents: 'none' });
+  const { top, left, width } = prev.getBoundingClientRect();
+  Object.assign(prev.style, { position: 'fixed', top: `${top}px`, left: `${left}px`, width: `${width}px`, zIndex: '1', pointerEvents: 'none' });
   main.append(next);
   next.animate(move.in, { duration: 440, easing: EASE_IO });
   const out = prev.animate(move.out, { duration: 300, easing: EASE_IO, fill: 'forwards' });
@@ -245,11 +245,15 @@ function switchTab(next) {
 /** Built once (and again on a language change); navigation only moves the `is-on` class. */
 function renderNav(rebuild = false) {
   if (rebuild || !nav.firstChild) {
-    nav.innerHTML = TABS.map(([key, ic, label]) =>
+    nav.innerHTML = `<div class="brand nav__brand">${brandMark()}<span class="brand__name">Musique</span></div>` + TABS.map(([key, ic, label]) =>
       `<button class="nav__item" data-tab="${key}">${icon(ic)}<span>${esc(t(label))}</span></button>`).join('')
       + '<span class="nav__needle" aria-hidden="true"></span>';
   }
-  nav.querySelectorAll('.nav__item').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === tab));
+  nav.querySelectorAll('.nav__item').forEach((b) => {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle('is-on', active);
+    b.setAttribute('aria-current', active ? 'page' : 'false');
+  });
   nav.style.setProperty('--tab', TABS.findIndex(([key]) => key === tab)); // the needle slides under the active tab
 }
 

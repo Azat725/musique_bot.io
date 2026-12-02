@@ -256,6 +256,8 @@ test('drive: the race shows the next checkpoint, ends with a result, and the bes
   await expect(page.locator('.drive')).toBeVisible();
   await expect(page.locator('.drive__hud1')).toHaveText('Checkpoint 1 of 6');
   await expect(page.locator('.drive__arrow')).toBeVisible();
+  await expect(page.locator('.drive__map')).toBeVisible();
+  await expect(page.locator('.drive__station option[value="mine"]')).toHaveText('Your radio station');
   const quiet=requests.length;
   await page.evaluate(async()=>{ // drive to every checkpoint at once
     const g=(await import('/js/drive/game.js')).driveState();
@@ -480,6 +482,22 @@ test('a track still opens its artist when the catalog has no profile', async ({p
   await expect(page.locator('.artist__body')).toContainText('Available tracks');
   await expect(page.locator('.artist .track').first()).toContainText('Song 0');
   await expect(page.locator('[data-artist-likes]')).toBeEnabled();
+});
+
+test('Home builds each track shelf in a single template', async ({page}) => {
+  await page.addInitScript(() => {
+    window.shelfTemplates = 0;
+    const adopt = document.adoptNode.bind(document);
+    document.adoptNode = node => {
+      if (node.matches?.('.cards, .card')) window.shelfTemplates++;
+      return adopt(node);
+    };
+  });
+  await boot(page);
+  await expect(page.locator('.cards .card')).toHaveCount(tracks.length * 2);
+  expect(await page.evaluate(() => window.shelfTemplates)).toBe(2);
+  await page.locator('.section--later .card__title').nth(3).click();
+  await expect.poll(() => page.evaluate(async () => (await import('/js/player.js')).player.current?.id)).toBe(tracks[3].id);
 });
 
 test('uploading an MP3 retries after an invalid file and adds the track to favourites', async ({page}) => {
