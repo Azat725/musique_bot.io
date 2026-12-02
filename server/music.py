@@ -24,7 +24,7 @@ import httpx
 import yt_dlp
 from ytmusicapi import YTMusic
 
-from . import config, db, metrics, radio, sources
+from . import config, db, metrics, radio, sources, uploads
 
 log = logging.getLogger("musique.music")
 
@@ -338,6 +338,8 @@ def remember(track: dict) -> None:
 async def track_meta(vid: str, trusted: bool = False) -> dict | None:
     """Title, artist and duration of a track. `trusted`: only what the server itself learned (its own searches,
     YouTube Music), used to look for the same song elsewhere: a made-up title must not decide what everyone hears."""
+    if vid.startswith("up."):
+        return await db.get_track(vid)
     if vid in _meta:
         return _meta[vid]
     if not trusted:
@@ -1072,6 +1074,11 @@ def growing_file(vid: str):
 
 async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Path:
     """Download the track to the local cache: everything is played, rendered and sent from there."""
+    if vid.startswith("up."):
+        path = uploads.original(vid)
+        if path and path.is_file():
+            return path
+        raise FileNotFoundError("Uploaded MP3 unavailable")
     path = _cached_file(vid)
     if path:
         metrics.playback("cache")

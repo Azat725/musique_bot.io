@@ -12,7 +12,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, LabeledPrice, MenuButtonWebApp, Message, PreCheckoutQuery, WebAppInfo)
 
-from . import backup, config, db, metrics, music, sources, weblogin
+from . import backup, config, db, metrics, music, sources, uploads, weblogin
 
 log = logging.getLogger("musique.bot")
 
@@ -363,6 +363,27 @@ async def support_paid(message: Message):
     pay = message.successful_payment
     log.info("support received: %s XTR from %s (charge %s)", pay.total_amount, message.from_user.id, pay.telegram_payment_charge_id)
     await message.answer(_t(message.from_user.language_code, "support_thanks").format(n=pay.total_amount))
+
+
+@router.message(F.chat.type == "private", F.audio | F.document)
+async def upload_audio(message: Message):
+    media = message.audio or message.document
+    filename = media.file_name or ("audio.mp3" if media.mime_type == "audio/mpeg" else "")
+    russian = _lang(message.from_user.language_code) == "ru"
+
+    async def chunks():
+        bot = message.bot
+        file = await bot.get_file(media.file_id)
+        url = bot.session.api.file_url(bot.token, file.file_path)
+        async for chunk in bot.session.stream_content(url=url, raise_for_status=True):
+            yield chunk
+
+    try:
+        await uploads.ingest(message.from_user.id, filename, media.file_size, chunks())
+    except uploads.UploadError as exc:
+        await message.answer(("Не удалось добавить MP3. " if russian else "Upload failed. ") + str(exc))
+        return
+    await message.answer("Трек добавлен в избранное." if russian else "Track added to favourites.")
 
 
 @router.message(F.text & ~F.text.startswith("/"))

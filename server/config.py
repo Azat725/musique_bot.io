@@ -33,6 +33,8 @@ JAMENDO_CLIENT_ID = os.getenv("JAMENDO_CLIENT_ID", "")  # free key from devporta
 
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_MAX_BYTES = 20 * 1024 * 1024
+UPLOAD_FREE_RESERVE = 1024**3
 DB_PATH = DATA_DIR / "musique.db"
 # Telegram id of the owner: the daily database backup is sent there, and only this user may ask for /backup.
 # Not set: the bot answers /backup with your id so it can be put here.

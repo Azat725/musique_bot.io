@@ -481,3 +481,23 @@ test('a track still opens its artist when the catalog has no profile', async ({p
   await expect(page.locator('.artist .track').first()).toContainText('Song 0');
   await expect(page.locator('[data-artist-likes]')).toBeEnabled();
 });
+
+test('uploading an MP3 retries after an invalid file and adds the track to favourites', async ({page}) => {
+  await boot(page);
+  await page.locator('[data-tab="library"]').click();
+  const file = { name:'My recording.mp3', mimeType:'audio/mpeg', buffer:Buffer.from('fixture') };
+  let attempts = 0;
+  await page.route('**/api/uploads/mp3?*', async route => {
+    expect(new URL(route.request().url()).searchParams.get('filename')).toBe(file.name);
+    expect(route.request().postDataBuffer()).toEqual(file.buffer);
+    await route.fulfill(++attempts === 1 ? {status:415,json:{detail:'invalid'}}
+      : {json:{track:{...tracks[0],id:'up.fixture',title:'My recording'}}});
+  });
+  const input = page.locator('[data-file]');
+  await input.setInputFiles(file);
+  await expect(page.getByRole('status')).toContainText('Choose a valid MP3');
+  await input.setInputFiles(file);
+  await expect(page.getByRole('status')).toContainText('Added to favourites: My recording');
+  await page.locator('[data-go="likes"]').click();
+  await expect(page.locator('.track').first()).toContainText('My recording');
+});

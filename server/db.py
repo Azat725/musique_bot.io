@@ -365,6 +365,27 @@ async def like(user_id: int, t: dict) -> None:
     await _write(_like, user_id, t)
 
 
+def _finish_upload(user_id, track, tmp, dest):
+    # The single DB worker serializes publication, commit and rollback for racing retries.
+    created = False
+    try:
+        try:
+            dest.hardlink_to(tmp)
+            created = True
+        except FileExistsError:
+            pass
+        _in_transaction(_like, (user_id, track), True)
+    except Exception:
+        if created:
+            dest.unlink(missing_ok=True)
+        raise
+    return _track(_one("SELECT * FROM tracks WHERE id = ?", (track["id"],)))
+
+
+async def finish_upload(user_id, track, tmp, dest):
+    return await _run(_finish_upload, user_id, track, tmp, dest)
+
+
 async def unlike(user_id: int, track_id: str) -> None:
     await _write(lambda: _conn.execute("DELETE FROM likes WHERE user_id = ? AND track_id = ?", (user_id, track_id)))
 

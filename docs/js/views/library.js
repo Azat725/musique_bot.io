@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { viewScope } from '../lifecycle.js';
 import { plural, t } from '../i18n.js';
-import { favArtists, getPlaylists, invalidatePlaylists, likedList, likes, loadFavArtists, settings, updateSettings } from '../store.js';
+import { favArtists, getPlaylists, invalidatePlaylists, likedList, likes, rememberUploadedTrack, loadFavArtists, settings, updateSettings } from '../store.js';
 import { emptyArt } from '../art.js';
 import { EASE_IO, esc, h, haptic, icon, loader, promptName, reducedMotion, sheet, thumb, toast } from '../ui.js';
 
@@ -31,6 +31,11 @@ export async function render(_, nav) {
       <button class="tile tile--wide" data-go="artists">${icon('micFav')}<span class="tile__text"><span class="tile__title">${esc(t('lib_artists'))}</span><span class="tile__sub"></span></span></button>
     </div>
     <section class="section">
+      <button class="btn btn--outline" data-upload>${icon('plus')}${esc(t('upload_mp3'))}</button>
+      <input type="file" accept=".mp3,audio/mpeg" hidden data-file>
+      <p class="shelf__sub" role="status" data-upload-status></p>
+    </section>
+    <section class="section">
       <div class="section__head"><h2 class="section__title">${esc(t('lib_playlists'))}</h2>
         <div class="section__tools">
           <button class="link link--sort" data-sort hidden>${icon('sort')}<span></span></button>
@@ -43,6 +48,27 @@ export async function render(_, nav) {
   // Favourites and History open a beat after the tap, so the icon's little motion (the heart beating, the clock
   // running back) is seen before the screen moves; what the list needs is loaded meanwhile
   const scope = viewScope(root);
+  const picker = root.querySelector('[data-file]');
+  const upload = root.querySelector('[data-upload]');
+  const status = root.querySelector('[data-upload-status]');
+  upload.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    if (!file || upload.disabled) return;
+    picker.value = '';
+    if (file.size > 20 * 1024 * 1024) { status.textContent = t('upload_large'); return; }
+    upload.disabled = true;
+    status.textContent = t('upload_busy');
+    try {
+      const { track } = await api.uploadMp3(file);
+      await rememberUploadedTrack(track);
+      root.querySelector('[data-go="likes"] .tile__sub').textContent = plural(likes.size);
+      status.textContent = t('upload_done', { title: track.title });
+    } catch (error) {
+      const reasons = { 'http-413': 'upload_large', 'http-415': 'upload_invalid', 'http-422': 'upload_invalid', 'http-429': 'upload_wait' };
+      status.textContent = t(reasons[error.message] || 'upload_failed');
+    } finally { upload.disabled = false; }
+  });
   let opening = false, openTimer;
   scope.keep(() => clearTimeout(openTimer));
   root.onHide = () => { clearTimeout(openTimer); opening = false; root.querySelectorAll('.is-opening').forEach((n) => n.classList.remove('is-opening')); };

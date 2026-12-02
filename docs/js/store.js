@@ -153,6 +153,13 @@ export function loadLikes() {
   return likesLoaded;
 }
 
+export async function rememberUploadedTrack(track) {
+  await loadLikes().catch(() => {});
+  useLikes([track, ...likedTracks.filter(item => item.id !== track.id)]);
+  keepLikes();
+  document.dispatchEvent(new CustomEvent('likes-changed'));
+}
+
 export async function likedList() {
   await loadLikes();
   return likedTracks.slice();

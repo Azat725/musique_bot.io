@@ -17,7 +17,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, db, importer, lyrics, metrics, music, radio, sources, weblogin
+from . import auth, config, db, importer, lyrics, metrics, music, radio, sources, uploads, weblogin
 
 log = logging.getLogger("musique.api")
 
@@ -115,7 +115,7 @@ class QueueIn(BaseModel):
 
 
 class PositionIn(BaseModel):
-    id: str = Field(max_length=16)
+    id: str = Field(max_length=43)
     index: int = Field(ge=0, le=499)
     time: float = Field(default=0, ge=0, le=36000)
 
@@ -403,6 +403,20 @@ async def album(browse_id: str, user=User):
 
 
 # ---------- library ----------
+
+@app.post("/api/uploads/mp3")
+async def upload_mp3(request: Request, filename: str, user=User):
+    if request.headers.get("content-type", "").partition(";")[0].lower() != "audio/mpeg":
+        raise HTTPException(415, "Expected audio/mpeg")
+    length = request.headers.get("content-length")
+    if length is not None and (not length.isascii() or not length.isdecimal() or len(length) > 18):
+        raise HTTPException(400, "Invalid Content-Length")
+    try:
+        track = await uploads.ingest(user["id"], filename, int(length) if length else None, request.stream())
+    except uploads.UploadError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"track": track}
+
 
 @app.get("/api/likes")
 async def likes(user=User):

@@ -57,6 +57,7 @@ function ensureSession() {
 async function request(method, path, body, signal, timeout = 0, keepalive = false, retried = false) {
   if (!base) throw new Error('no-server');
   if (path !== '/api/guest') await ensureSession();
+  const file = typeof Blob !== 'undefined' && body instanceof Blob;
   const ctrl = new AbortController(); // never hang on a blocked or sleeping server (AbortSignal.timeout is missing in older WebViews)
   const timer = setTimeout(() => ctrl.abort(), timeout || (path === '/api/me' ? 15000 : 45000));
   signal?.addEventListener('abort', () => ctrl.abort());
@@ -68,9 +69,9 @@ async function request(method, path, body, signal, timeout = 0, keepalive = fals
       headers: {
         ...(inTelegram ? { 'X-Init-Data': tg.initData } : session ? { Authorization: `Bearer ${session}` } : {}),
         'ngrok-skip-browser-warning': '1', // ngrok's free tier otherwise answers browsers with an interstitial page
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body ? { 'Content-Type': file ? 'audio/mpeg' : 'application/json' } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: file ? body : body ? JSON.stringify(body) : undefined,
     });
     if (res.status === 401 && !inTelegram && !retried && path !== '/api/guest') {
       // the server does not know this session (a new database, an old browser profile): start over as a new guest
@@ -120,6 +121,7 @@ export const api = {
     return data.user;
   },
   /** The account's look and queue: { settings: {value, updated} | null, queue: {value, updated} | null } (server time). */
+  uploadMp3: (file) => request('POST', '/api/uploads/mp3?filename=' + encodeURIComponent(file.name), file, null, 300000),
   state: () => get('/api/state'),
   putSettings: (value) => request('PUT', '/api/state/settings', { value }),
   putQueue: (queue, keepalive = false) => request('PUT', '/api/state/queue', queue, null, 0, keepalive),
