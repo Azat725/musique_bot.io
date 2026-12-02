@@ -280,8 +280,8 @@ export function createRenderer(canvas, world, style) {
     if (f < 1.2 || f > 95) return;
     const k = focal / f, x = sx(side(p.x, p.y), f), y = sy(0, f), hgt = 1.72 * p.tall * k;
     if (x < -60 || x > W + 60) return;
-    const seed = p.rs || 0, skin = fog(night(SKIN[seed % 5], 0.45), d), hair = fog(night(HAIR[(seed >> 3) % 6], 0.4), d);
-    const trousers = fog(night(TROUSERS[(seed >> 6) % 5], 0.5), d), shoes = fog('#0B0D12', d), coat = fog(night(p.coat, 0.5), d), dark = fog(night(mix(p.coat, '#000000', 0.3), 0.5), d);
+    const seed = p.rs || 0, skin = fog(night(SKIN[seed % 5], 0.45), d), hair = fog(night(HAIR[(seed >>> 3) % 6], 0.4), d);
+    const trousers = fog(night(TROUSERS[(seed >>> 6) % 5], 0.5), d), shoes = fog('#0B0D12', d), coat = fog(night(p.coat, 0.5), d), dark = fog(night(mix(p.coat, '#000000', 0.3), 0.5), d);
     const dress = (seed >> 9) % 4 === 0, longHair = dress || (seed >> 11) % 5 === 0, bag = (seed >> 14) % 4 === 0;
     const stride = p.state === 'wait' ? 0 : Math.sin(p.phase), u = hgt / 1.72; // u: pixels per metre of this person
     // the shadow on the ground
