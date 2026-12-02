@@ -28,6 +28,11 @@ const hashInt = (a, b, c, d) => (Math.imul(a + 1, 73856093) ^ Math.imul(b + 1, 1
 
 export function createRenderer(canvas, world, style) {
   const ctx = canvas.getContext('2d', { alpha: false });
+  const signFont = '600 32px Georgia, serif';
+  ctx.font = signFont;
+  // Some WebViews have no Japanese font and paint no ink for these glyphs.
+  const glyph = ctx.measureText(style.cinema[0]);
+  const signText = glyph.actualBoundingBoxLeft === 0 && glyph.actualBoundingBoxRight === 0 ? 'CINEMA' : style.cinema;
   let W = 1, H = 1, focal = 1, hor = 0, vis = 200, visWanted = 200, quality = 1, vx = 0.5; // vx: where along the screen the eye looks straight ahead (0..1)
   let theme = TIMES.night, raining = false;
   const night = (c, t = 0.7) => mix(c, theme.shade, t * theme.dim);
@@ -256,7 +261,7 @@ export function createRenderer(canvas, world, style) {
     const wide = Math.abs(sx(r(u1), f(u1)) - sx(r(u0), f(u0)));
     if (wide < 10 || d > 225) return;
     const cols = Math.max(1, Math.floor(L / style.col)), floors = Math.max(1, Math.floor(b.h / style.floor));
-    const spacing = 1.05 / L, halfSign = (style.cinema.length * spacing + 1.6 / L) / 2;
+    const spacing = 1.05 / L, halfSign = (signText.length * spacing + 1.6 / L) / 2;
     const lit = [], dark = [], shop = [];
     for (let c = 0; c < cols; c++) {
       const ua = Math.max(u0, (c + 0.22) / cols), ub = Math.min(u1, (c + 0.78) / cols);
@@ -300,10 +305,10 @@ export function createRenderer(canvas, world, style) {
     ctx.fillStyle = fog('#CBAD7A', d); ctx.beginPath();
     quad(left, right, 3.37, 3.46); quad(left, right, 5.04, 5.13); ctx.fill();
     ctx.save(); ctx.beginPath(); quad(left, right, 3.46, 5.04); ctx.clip();
-    ctx.fillStyle = fog('#FFF0CF', d); ctx.font = '600 32px Georgia, serif';
+    ctx.fillStyle = fog('#FFF0CF', d); ctx.font = signFont;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let i = 0; i < style.cinema.length; i++) {
-      const u = 0.5 + (i + 0.5 - style.cinema.length / 2) * spacing;
+    for (let i = 0; i < signText.length; i++) {
+      const u = 0.5 + (i + 0.5 - signText.length / 2) * spacing;
       if (u + spacing / 2 < left || u - spacing / 2 > right) continue;
       const depth = f(u);
       if (depth < NEAR) continue;
@@ -313,7 +318,7 @@ export function createRenderer(canvas, world, style) {
       if (dx < 1 || k < 2) continue;
       ctx.save();
       ctx.transform(dx / 28, dy / 28, 0, k / 28, sx(r(u), depth), sy(4.25, depth));
-      ctx.fillText(style.cinema[i], 0, 0, 26);
+      ctx.fillText(signText[i], 0, 0, 26);
       ctx.restore();
     }
     ctx.restore();
