@@ -56,17 +56,24 @@ function start(mode = 'free') {
   const rec = loadRecords(store), run = makeRun();
   let course = mode === 'race' ? makeCourse(world, rng(r.id + 'race'), car) : null, attempt = 0;
   const { base } = dashParts(r);
-  const root = h(`<div class="drive" role="dialog" aria-modal="true" aria-label="${esc(t('drive_title'))}" style="--base:${base}">
+  const root = h(`<div class="drive${style.lht ? ' drive--rhd' : ''}" role="dialog" aria-modal="true" aria-label="${esc(t('drive_title'))}" style="--base:${base}">
     <canvas class="drive__view" aria-hidden="true"></canvas>
     <div class="drive__glass" aria-hidden="true">
       <svg viewBox="0 0 1000 300" preserveAspectRatio="none">
-        <path fill="#25272A" d="M0 0H19L84 290L64 300H0ZM1000 0H981L916 290L936 300H1000Z"/>
-        <path fill="#515253" d="M19 0H25L90 288L84 290ZM981 0H975L910 288L916 290Z"/>
+        <path fill="#25272A" d="M0 0H34L115 290L92 300H0ZM1000 0H989L955 290L970 300H1000Z"/>
+        <path fill="#515253" d="M34 0H42L123 288L115 290ZM989 0H985L950 288L955 290Z"/>
         <g class="drive__blade"><path d="M85 300l89-12 160-5" fill="none" stroke="#181A1B" stroke-width="4"/><path d="M155 290l210-10" stroke="#313335" stroke-width="5"/></g>
         <g class="drive__blade"><path d="M525 300l89-12 160-5" fill="none" stroke="#181A1B" stroke-width="4"/><path d="M595 290l210-10" stroke="#313335" stroke-width="5"/></g>
       </svg></div>
     <div class="drive__cowl"></div>
     <div class="drive__dash"></div>
+    <svg class="drive__trim" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 0h81l14 55 63 58 45 87H0z" fill="#222326"/>
+      <path d="M0 17l69 8 12 40 66 59 12 22L0 83z" fill="var(--base)" stroke="#555556" stroke-width="2"/>
+      <path d="M0 106l108 41 13 19L0 128z" fill="#161719" stroke="#424346" stroke-width="2"/>
+      <path d="M902 62h113v74H912z" fill="#18191a" fill-opacity=".09" stroke="#343538" stroke-opacity=".65"/>
+      <path d="M944 70h25" stroke="#999a98" stroke-width="3" stroke-linecap="round"/>
+    </svg>
     <div class="drive__wheel"><div class="drive__wheelart"></div></div>
     <div class="drive__steer">
       <button class="drive__pedal drive__pedal--left" aria-label="${esc(t('drive_left'))}">${ARROW}</button>
@@ -159,14 +166,22 @@ function start(mode = 'free') {
 
   const layout = () => {
     const dh = innerHeight * 0.39;
-    const dw = Math.min(innerWidth * 0.72, dh * 2.9);
-    const eye = 0.30 + dash.seat * 0.20;
-    const dl = innerWidth * eye - dw * dash.seat;
+    const side = style.lht ? -1 : 1;
+    const pivot = innerWidth * (0.5 - side * 0.04);
+    const spacing = 0.55 + (spec.wid - 1.6) * 0.17;
+    // Fit the outer radio knob between the steering column and the touch controls.
+    const room = style.lht ? pivot - $('.drive__steer').getBoundingClientRect().right
+      : $('.drive__pedals').getBoundingClientRect().left - pivot;
+    const radioEdge = style.lht ? dash.receiverLeft : dash.receiverRight;
+    const dw = Math.min(innerWidth * 0.63, dh * 2.4, Math.max(1, room - 8) / (spacing + radioEdge));
+    const dl = pivot - dw * dash.seat;
+    const consoleX = pivot + side * Math.min(innerWidth * 0.26, dw * spacing);
     root.style.setProperty('--dw', `${dw}px`);
     root.style.setProperty('--dh', `${dh}px`);
     root.style.setProperty('--dl', `${dl}px`);
-    root.style.setProperty('--pivot', `${eye * 100}%`);
-    renderer.setView(eye);
+    root.style.setProperty('--pivot', `${pivot}px`);
+    root.style.setProperty('--console-x', `${consoleX - dl}px`);
+    renderer.setView(0.5);
     paused = innerWidth < innerHeight && innerWidth < 820; // a phone held upright: asks to turn it
     root.classList.toggle('is-portrait', paused);
     renderer.resize();

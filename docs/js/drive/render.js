@@ -488,7 +488,7 @@ export function createRenderer(canvas, world, style) {
   function draw(f) {
     const { car, traffic, lights, time, shake = 0, beacon = null } = f;
     camH = car.h; cosH = Math.cos(car.h); sinH = Math.sin(car.h);
-    const seat = style.lht ? 0.35 : -0.35; // the driver sits on the right in Britain and Japan
+    const seat = (style.lht ? 1 : -1) * (car.spec?.wid ?? 1.6) / 4; // centre of the driver's half of the cabin
     camX = car.x + cosH * 0.3 + sinH * seat; camY = car.y + sinH * 0.3 - cosH * seat;
     jitterX = shake ? (Math.random() - 0.5) * shake : 0;
     visWanted = (lights ? theme.vis[1] : theme.vis[0]) * (raining ? 0.75 : 1); vis += (visWanted - vis) * 0.08;
@@ -522,5 +522,5 @@ export function createRenderer(canvas, world, style) {
   }
 
   resize();
-  return { draw, resize, setQuality(q) { quality = q; resize(); }, /** Where along the width the road's vanishing point is (the driver sits left of the middle). */ setView(x) { vx = x; }, /** The time of day ('night' | 'dusk' | 'day') and whether it rains. */ setEnv({ time = 'night', rain = false } = {}) { theme = TIMES[time] || TIMES.night; raining = !!rain; } };
+  return { draw, resize, setQuality(q) { quality = q; resize(); }, /** Horizontal vanishing point in the windscreen, independent of the seat offset. */ setView(x) { vx = x; }, /** The time of day ('night' | 'dusk' | 'day') and whether it rains. */ setEnv({ time = 'night', rain = false } = {}) { theme = TIMES[time] || TIMES.night; raining = !!rain; } };
 }

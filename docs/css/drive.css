@@ -1,5 +1,5 @@
 /* "At the wheel": the little driving game. The world is a canvas; the dashboard of the chosen car (its own drawing) sits
-   at the bottom with its wheel in front of the eye (left of the middle), the left and right buttons at the left edge, the pedals at the right edge. Colours inside the drawn car and town are flat. */
+   at the bottom with its wheel in front of the eye, the left and right buttons at the left edge, the pedals at the right edge. Colours inside the drawn car and town are flat. */
 .drive { position: fixed; inset: 0; z-index: 79; overflow: hidden; background: #04070D; color: #F3E7D3; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   --dw: 328px; --dh: 172px; animation: dv-in .3s var(--ease-io) both; }
 .drive.is-leaving { animation: dv-out .25s var(--ease-io) both; }
@@ -9,14 +9,19 @@
 /* the top of the dashboard, carried across the whole width so the car has a body beyond the drawing */
 .drive__cowl { position: absolute; left: 0; right: 0; bottom: 0; height: var(--dh); background: var(--base); box-shadow: 0 -2px 0 #00000066; }
 .drive__dash { position: absolute; left: var(--dl, 0px); top: calc(100% - var(--dh)); width: var(--dw); height: calc(var(--dw) * .525); --u: calc(var(--dw) / 400); }
-.drive__dash > svg { display: block; width: 100%; height: 100%; }
-.drive__wheel { position: absolute; width: calc(var(--dw) * .48); aspect-ratio: 1; left: var(--pivot); transform: translateX(-50%) scaleY(.91); top: calc(100% - var(--dh)); pointer-events: none; }
+.drive__dash > svg, .drive__console > svg { display: block; width: 100%; height: 100%; }
+.drive__dash > svg { clip-path: inset(0 -100vw 0); }
+.drive__console { position: absolute; width: 100%; height: 100%; left: var(--console-x); transform: translateX(calc(-1 * var(--screen-x))); pointer-events: none; }
+.drive__console .dv-radio { pointer-events: auto; }
+.drive--rhd .drive__glass svg, .drive--rhd .drive__trim { transform: scaleX(-1); }
+.drive__trim { position: absolute; inset: auto 0 0; width: 100%; height: var(--dh); pointer-events: none; }
+.drive__wheel { position: absolute; width: calc(var(--dw) * .51); aspect-ratio: 1; left: var(--pivot); transform: translateX(-50%) scaleY(.91); top: calc(100% - var(--dh) * .76); pointer-events: none; }
 .drive__wheelart { position: absolute; inset: 0; will-change: transform; }
 .drive__wheelart svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 0 #93908a) drop-shadow(1px 3px 1px #0007); } /* a thin light edge: a black wheel on a black dash would vanish */
 
 /* the radio on the dashboard: its dial or display shows the station; pressed and held for 2.5 s it tunes the next one */
-.dv-radio { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 6%; padding: 0 4%; overflow: visible; border-radius: calc(var(--dw) * .008); cursor: pointer; touch-action: none;
-  font: 700 calc(var(--dw) * .019)/1.15 var(--font-sans); color: #3A2B1C; background: #F4E3AC; box-shadow: inset 0 0 0 1px #00000033; }
+.dv-radio { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 6%; padding: 0 var(--s1); overflow: visible; border-radius: calc(var(--dw) * .008); cursor: pointer; touch-action: none;
+  font: 700 max(10px, calc(var(--dw) * .021))/1.15 var(--font-sans); color: #3A2B1C; background: #F4E3AC; box-shadow: inset 0 0 0 1px #00000033; }
 .dv-radio::before { content: ''; position: absolute; inset: -14px; }
 .dv-radio > span { position: relative; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dv-radio__b { opacity: .8; font-weight: 600; }
@@ -32,7 +37,7 @@
 .dv-radio.is-holding .dv-radio__bar { animation: dv-hold 2.5s linear forwards; }
 @keyframes dv-hold { to { width: 100%; } }
 
-.dv-lamps { position: absolute; right: 3%; top: 5%; display: flex; gap: calc(var(--dw) * .02); pointer-events: none; }
+.dv-lamps { position: absolute; left: calc(var(--pivot) - var(--dl)); top: 1%; transform: translateX(-50%); display: flex; gap: calc(var(--dw) * .02); pointer-events: none; }
 .dv-lamp { width: calc(var(--dw) * .026); height: calc(var(--dw) * .026); border-radius: 50%; background: #11151C; box-shadow: inset 0 0 0 1px #FFFFFF22; }
 .dv-lamp--lights.is-on { background: #4D8DFF; box-shadow: 0 0 0 1px #9CC0FF; }
 .dv-lamp--brake.is-on { background: #FF4A3D; box-shadow: 0 0 0 1px #FF9A90; }
@@ -49,7 +54,7 @@
 .drive__pedal--brake { height: clamp(44px, 15vh, 70px); }
 .drive__pedal::before { content: ''; position: absolute; left: 14%; right: 14%; top: 14%; height: 34%; border-top: 3px solid #FFFFFF2E; border-bottom: 3px solid #FFFFFF2E; border-radius: 3px; }
 .drive__pedal.is-down { transform: translateY(3px) scale(.97); background: var(--accent); color: var(--on-accent); }
-.drive__tools { position: absolute; right: max(var(--gutter), env(safe-area-inset-right)); bottom: calc(max(var(--s3), env(safe-area-inset-bottom)) + clamp(52px, 20vh, 88px) + var(--s3)); display: flex; gap: var(--s2); }
+.drive__tools { position: absolute; right: max(var(--gutter), env(safe-area-inset-right)); bottom: calc(var(--dh) + var(--s3)); display: flex; gap: var(--s2); }
 .drive__tool { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #1A1E27; color: #F3E7D3; box-shadow: inset 0 0 0 2px #FFFFFF26; touch-action: none; }
 .drive__tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .drive__env { position: absolute; left: max(var(--gutter), env(safe-area-inset-left)); top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px) + var(--s3) + 56px); display: flex; flex-direction: column; gap: var(--s2); }
@@ -79,9 +84,13 @@
 @media (prefers-reduced-motion: reduce) { .drive, .drive * { animation: none !important; transition: none !important; } }
 
 button.dv-radio { appearance: none; border: 0; text-align: start; --size: var(--dw); }
-.dv-radio--dial > .rx-dial__scale { position: absolute; display: flex; }
-.dv-radio--dial > .dv-radio__a { position: absolute; inset: auto 4% 5%; text-align: center; font-family: var(--font-serif); }
+.dv-radio--dial > .rx-dial__scale { position: absolute; display: flex; top: 3%; height: 45%; padding-bottom: 0; line-height: 1; }
+.dv-radio--dial > .dv-radio__a { position: absolute; inset: auto 4% 0; line-height: 1; text-align: center; font-family: var(--font-serif); }
 .dv-radio--dial > .dv-radio__b, .dv-radio--dial > .dv-radio__needle { display: none; }
+@media (max-height: 500px) {
+  .dv-radio--lcd .dv-radio__b, .dv-radio--vfd .dv-radio__b { display: none; }
+  .drive__keys { left: max(72px, env(safe-area-inset-left)); max-width: 48vw; }
+}
 @media (prefers-reduced-motion: reduce) { .dv-radio__b.is-long > span { animation: none; padding-left: 0; } }
 .drive__map { position: absolute; top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px) + 60px); right: max(var(--gutter), env(safe-area-inset-right)); width: clamp(58px, 17vh, 108px); aspect-ratio: 1; background: #101721e8; color: #64707b; border: 1px solid currentColor; border-radius: var(--r-sm); pointer-events: none; }
 .drive__map-goal { fill: none; stroke: #f3bf52; stroke-width: 20; }

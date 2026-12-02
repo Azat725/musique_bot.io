@@ -418,17 +418,64 @@ test('a shared link offers the playlist, adds a copy once, and says when the lin
   await page.goto('/?api=http://127.0.0.1:18761&pl=goneToken1234');
   await expect(page.locator('#toast')).toContainText('no longer works');
 });
-test('drive: the left and right buttons steer, the eye sits left of the middle, and a light theme starts in daylight',async({page})=>{
+test('drive keeps the instruments on the fascia and moves the whole receiver in every car', async ({page}) => {
+  await boot(page);
+  const failures = await page.evaluate(async () => {
+    const {RECEIVERS} = await import('/js/devices/receivers.js');
+    const {mountDash} = await import('/js/drive/dash.js');
+    const box = document.createElement('div'), wheel = document.createElement('div');
+    document.body.append(box, wheel);
+    const failures = [];
+    for (const car of RECEIVERS.filter(r => r.kind === 'car')) {
+      const original = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      original.innerHTML = car.art();
+      const mounted = mountDash(box, wheel, car);
+      const fascia = box.querySelector('#dv-fascia'), receiver = box.querySelector('.dv-receiver');
+      const shapes = (group, selector) => [...group.querySelectorAll(selector)].map(el => el.outerHTML).join('');
+      const instruments = '.rx-needle, .rx-seg';
+      const keys = '[data-key]:not([data-key="wipers"]):not([data-key="drive"])';
+      if (!receiver.firstElementChild || !shapes(original, instruments) ||
+          shapes(fascia, instruments) !== shapes(original, instruments) || receiver.querySelector(instruments) ||
+          !receiver.querySelector('[data-key="tune"]') || shapes(receiver, keys) !== shapes(original, keys)) {
+        failures.push(car.id);
+      }
+      mounted.destroy();
+    }
+    box.remove(); wheel.remove();
+    return failures;
+  });
+  expect(failures).toEqual([]);
+});
+test('drive: the left and right buttons steer, the wheel and radio sit on opposite sides, and a light theme starts in daylight',async({page},testInfo)=>{
   test.setTimeout(60000);
-  await page.setViewportSize({width:812,height:375});
-  await boot(page,{playerMode:'radio-car',firstUse:Date.now(),radioRain:false,theme:'light'});
+  const width=667;
+  await page.setViewportSize({width,height:320});
+  const rightHand = testInfo.project.name === 'desktop';
+  await boot(page,{playerMode:'radio-car',radioCar:rightHand?'mini':'priora',firstUse:Date.now(),radioRain:false,theme:'light'});
   await page.evaluate(async(tracks)=>{const {player}=await import('/js/player.js');const {openPlayer}=await import('/js/vinyl.js');player.queue=[tracks[0]];player.index=0;openPlayer();},tracks);
   await page.locator('[data-drive]').click();await page.locator('.sheet .sheet__item').first().click();
   await expect(page.locator('.drive')).toBeVisible();
   await expect(page.locator('[data-env-time]')).toHaveAttribute('aria-label',/Day|day/); // the app is light: the drive is by day
   await expect(page.locator('.drive__wheelhit')).toHaveCount(0); // no wheel to turn by hand any more
   const wheel=await page.locator('.drive__wheelart').boundingBox();
-  expect(wheel.x+wheel.width/2).toBeLessThan(812*0.5); // the wheel is in front of an eye left of the middle
+  const radio=await page.locator('.dv-radio').boundingBox();
+  const pivot=wheel.x+wheel.width/2;
+  expect(Math.abs(pivot/width-.5)).toBeLessThan(.06);
+  expect(rightHand ? radio.x+radio.width < wheel.x : radio.x > wheel.x+wheel.width).toBe(true);
+  expect(rightHand ? pivot > width/2 : pivot < width/2).toBe(true);
+  if (!rightHand) {
+    // Both round vents on the Priora must clear the top of the radio faceplate.
+    const clearance=await page.locator('.drive__dash').evaluate(box=>{
+      const svg=box.firstElementChild, vents=svg.querySelectorAll('#dv-fascia > circle[r="18"][cy="70"]');
+      const plate=box.querySelector('.dv-receiver').getBoundingClientRect();
+      return [...vents].map(vent=>{
+        const bottom=new DOMPoint(vent.cx.baseVal.value,vent.cy.baseVal.value+vent.r.baseVal.value);
+        return plate.top-bottom.matrixTransform(svg.getScreenCTM()).y;
+      });
+    });
+    expect(clearance).toHaveLength(2);
+    expect(Math.min(...clearance)).toBeGreaterThan(0);
+  }
   const h0=await page.evaluate(async()=>(await import('/js/drive/game.js')).driveState().car.h);
   await page.keyboard.down('w');await page.waitForTimeout(1500);
   const right=await page.locator('.drive__pedal--right').boundingBox();
