@@ -8,11 +8,11 @@ const NEAR = 0.5, EYE = 1.15, FOV = 78 * Math.PI / 180;
  *  metres without and with the headlights, `win` the dark, the lit and the shop windows, `rain` the colour of falling drops. */
 const TIMES = {
   night: { sky: ['#04070D', '#070C16', '#0B1322', '#111B30', '#1A2842', '#25365A'], fog: '#1B2744', asphalt: '#14161B', wet: '#222A3A', pavement: '#2D323A', mark: '#B4B096', zebra: '#9A9884', park: '#142A1E',
-    tree: ['#0D2A1F', '#0A2018'], shade: '#04060B', dim: 1, stars: 1, vis: [190, 330], win: ['#0C1018', '#F3C25A', '#FFB347'], lamps: true, neon: true, cloud: '#0B1018', rain: 'rgba(170,190,225,0.3)', sun: 0 },
+    tree: ['#0D2A1F', '#0A2018'], shade: '#04060B', dim: 1, stars: 1, vis: [190, 330], win: ['#0C1018', '#F3C25A', '#FFB347'], lamps: true, cloud: '#0B1018', rain: 'rgba(170,190,225,0.3)', sun: 0 },
   dusk: { sky: ['#2B2A52', '#4A3F6E', '#7A4F72', '#B8615F', '#E58B56', '#F6BE72'], fog: '#6A5470', asphalt: '#2B2C33', wet: '#4A4458', pavement: '#4B4A55', mark: '#CFC8A8', zebra: '#CFC9B4', park: '#26402F',
-    tree: ['#1E3A2C', '#17301F'], shade: '#1B1730', dim: 0.5, stars: 0.3, vis: [280, 340], win: ['#1D2132', '#F3C25A', '#FFB347'], lamps: true, neon: true, cloud: '#3C3548', rain: 'rgba(210,200,230,0.3)', sun: 0.84 },
+    tree: ['#1E3A2C', '#17301F'], shade: '#1B1730', dim: 0.5, stars: 0.3, vis: [280, 340], win: ['#1D2132', '#F3C25A', '#FFB347'], lamps: true, cloud: '#3C3548', rain: 'rgba(210,200,230,0.3)', sun: 0.84 },
   day: { sky: ['#5C8DD0', '#76A4DA', '#92B8E3', '#AFCBEA', '#CFE0F2', '#E7EEF6'], fog: '#C6D5E5', asphalt: '#4B4E54', wet: '#3C4451', pavement: '#8D8E89', mark: '#E8E4CE', zebra: '#EEECE2', park: '#44824F',
-    tree: ['#2F6B3F', '#3B7C4B'], shade: '#0B0C10', dim: 0, stars: 0, vis: [420, 420], win: ['#3B5069', '#6F90B2', '#86A0BA'], lamps: false, neon: false, cloud: '#8C96A2', rain: 'rgba(90,105,130,0.4)', sun: 0.26 },
+    tree: ['#2F6B3F', '#3B7C4B'], shade: '#0B0C10', dim: 0, stars: 0, vis: [420, 420], win: ['#3B5069', '#6F90B2', '#86A0BA'], lamps: false, cloud: '#8C96A2', rain: 'rgba(90,105,130,0.4)', sun: 0.26 },
 };
 
 const rgbCache = new Map(), mixCache = new Map();
@@ -256,6 +256,7 @@ export function createRenderer(canvas, world, style) {
     const wide = Math.abs(sx(r(u1), f(u1)) - sx(r(u0), f(u0)));
     if (wide < 10 || d > 225) return;
     const cols = Math.max(1, Math.floor(L / style.col)), floors = Math.max(1, Math.floor(b.h / style.floor));
+    const spacing = 1.05 / L, halfSign = (style.cinema.length * spacing + 1.6 / L) / 2;
     const lit = [], dark = [], shop = [];
     for (let c = 0; c < cols; c++) {
       const ua = Math.max(u0, (c + 0.22) / cols), ub = Math.min(u1, (c + 0.78) / cols);
@@ -263,6 +264,7 @@ export function createRenderer(canvas, world, style) {
       for (let row = 0; row < floors; row++) {
         const z0 = row === 0 ? 0.5 : row * style.floor + 0.9, z1 = row === 0 ? 2.7 : z0 + 1.45;
         if (z1 > b.h - 0.3) continue;
+        if (b.cinema && z0 < 5.2 && ub > 0.5 - halfSign && ua < 0.5 + halfSign) continue;
         if (sy(z0, f(ua)) - sy(z1, f(ua)) < 1.6) continue;
         const h = hashInt(b.id, index, c, row) % 100;
         (row === 0 ? (h < 82 ? shop : dark) : h < 46 ? lit : dark).push([ua, ub, z0, z1]);
@@ -284,19 +286,37 @@ export function createRenderer(canvas, world, style) {
       }
       ctx.fill();
     }
-    if (b.cinema && L > 14 && fa >= NEAR && fb >= NEAR) { // a big lit marquee with the word over the door
-      ctx.fillStyle = fog('#FFE27A', d * 0.5); ctx.beginPath(); quad(0.08, 0.92, 4.4, 6.6); ctx.fill();
-      ctx.fillStyle = fog('#E0554A', d * 0.5); ctx.beginPath(); quad(0.45, 0.55, 6.6, Math.min(b.h, 11)); ctx.fill();
-      const x0 = sx(r(0.08), f(0.08)), x1 = sx(r(0.92), f(0.92)), yTop = sy(6.6, f(0.5)), yBot = sy(4.4, f(0.5));
-      if (x1 - x0 > 60 && yBot - yTop > 8) {
-        ctx.fillStyle = '#7A1620'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = `700 ${Math.max(8, (yBot - yTop) * 0.7)}px system-ui, sans-serif`;
-        ctx.fillText(style.cinema, (x0 + x1) / 2, (yTop + yBot) / 2, (x1 - x0) * 0.8);
-      }
-    } else if (theme.neon && !b.cinema && hashInt(b.id, 3, 4, 5) % 100 < style.neonShare * 100) { // a neon sign down the corner
-      const colour = style.neon[hashInt(b.id, 9, 9, 9) % style.neon.length];
-      ctx.fillStyle = fog(colour, d * 0.45); ctx.beginPath(); quad(0.03, 0.07, 3, Math.min(b.h - 1, 3 + 7)); ctx.fill();
+    if (!b.cinema) return;
+    // A fixed-size enamel sign centred above the entrance. Clip its frame and lettering to the visible wall.
+    const left = Math.max(u0, 0.5 - halfSign), right = Math.min(u1, 0.5 + halfSign);
+    if (left >= right) return;
+    ctx.fillStyle = fog(night('#334853'), d); ctx.beginPath();
+    for (const centre of [-0.73, 0.73]) {
+      const lo = Math.max(left, 0.5 + (centre - 0.68) / L), hi = Math.min(right, 0.5 + (centre + 0.68) / L);
+      if (hi > lo) quad(lo, hi, 0.06, 3.28);
     }
+    ctx.fill();
+    ctx.fillStyle = fog('#493039', d); ctx.beginPath(); quad(left, right, 3.3, 5.2); ctx.fill();
+    ctx.fillStyle = fog('#CBAD7A', d); ctx.beginPath();
+    quad(left, right, 3.37, 3.46); quad(left, right, 5.04, 5.13); ctx.fill();
+    ctx.save(); ctx.beginPath(); quad(left, right, 3.46, 5.04); ctx.clip();
+    ctx.fillStyle = fog('#FFF0CF', d); ctx.font = '600 32px Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < style.cinema.length; i++) {
+      const u = 0.5 + (i + 0.5 - style.cinema.length / 2) * spacing;
+      if (u + spacing / 2 < left || u - spacing / 2 > right) continue;
+      const depth = f(u);
+      if (depth < NEAR) continue;
+      // Local axes of the wall at this letter; the baseline follows the street perspective.
+      const k = focal / depth, dx = k * ((rb - ra) - r(u) * (fb - fa) / depth) / L;
+      const dy = k * (4.25 - EYE) * (fb - fa) / (depth * L);
+      if (dx < 1 || k < 2) continue;
+      ctx.save();
+      ctx.transform(dx / 28, dy / 28, 0, k / 28, sx(r(u), depth), sy(4.25, depth));
+      ctx.fillText(style.cinema[i], 0, 0, 26);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   function building(b, d) {

@@ -73,7 +73,5 @@ export function styleFor(country, year) {
     country, year, era, ...c,
     cars: era === 'old' ? 'round' : era === 'mid' ? 'box' : 'smooth', // the shape of the other cars
     npc: NPC_COLOURS[era], coats: COATS[era], hats: era === 'old',
-    neon: era === 'old' ? ['#E05A4A'] : ['#FF4FA0', '#35E0F2', '#FFE24A', '#7CFF8A'],
-    neonShare: era === 'old' ? 0.1 : country === 'jp' ? 0.7 : 0.3,
   };
 }
