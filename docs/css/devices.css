@@ -369,3 +369,7 @@ html[data-radio-night] .rx__glass::after { opacity: .45; }
 .receiver-thumb .rx-art, .radio-card__art .rx-art, .garage__art .rx-art { width: 100%; height: 100%; display: block; }
 .rx-art .rx-key { cursor: inherit; }
 @keyframes rx-fade { 0% { opacity: 0; } 8%, 70% { opacity: 1; } 100% { opacity: 0; } }
+
+.rx--car button.rx__screen { appearance: none; border: 0; pointer-events: auto; cursor: pointer; }
+.rx--car button.rx__screen:focus-visible, .dv-radio:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.rx--car .rx__screen { box-shadow: inset 0 0 0 1px #0006, 0 1px 0 #fff5; }

@@ -2,7 +2,7 @@ import { t } from '../i18n.js';
 import { esc, h, haptic, icon, sheet } from '../ui.js';
 import { initSfx, startCarAmbience, startDriveAudio } from '../sfx.js';
 import { settings } from '../store.js';
-import { receiver, tuneBy } from '../radio.js';
+import { onAir, radioEvents, receiver, stationName, stations, tune, tuneBy } from '../radio.js';
 import { makeWorld, rng, startSpot } from './world.js';
 import { carSpec, styleFor } from './styles.js';
 import { makeCar, outline, stepCar } from './physics.js';
@@ -66,6 +66,9 @@ function start(mode = 'free') {
       <button class="drive__pedal drive__pedal--right" aria-label="${esc(t('drive_right'))}">${ARROW}</button>
     </div>
     <div class="drive__tools">
+      <label class="drive__tool drive__station">${icon('pm_radio-car')}
+        <select aria-label="${esc(t('radio_change'))}">${stations(r).map(id => `<option value="${id}">${esc(stationName(id, r))}</option>`).join('')}</select>
+      </label>
       <button class="drive__tool" data-lights aria-pressed="false" aria-label="${esc(t('drive_lights'))}">${LIGHTS}</button>
       <button class="drive__tool" data-horn aria-label="${esc(t('drive_horn'))}">${HORN}</button>
     </div>
@@ -79,6 +82,11 @@ function start(mode = 'free') {
     </div>
     <button class="drive__exit icon-btn" aria-label="${esc(t('drive_exit'))}">${icon('close')}</button>
     <div class="drive__hud"><svg class="drive__arrow" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -10 L8 7 L0 3 L-8 7 Z"/></svg><div><b class="drive__hud1"></b><span class="drive__hud2"></span></div></div>
+    <svg class="drive__map" viewBox="-50 -50 ${world.size + 100} ${world.size + 100}" aria-hidden="true" style="display:none">
+      <defs><pattern id="drive-blocks" width="${world.cell}" height="${world.cell}" patternUnits="userSpaceOnUse"><path d="M0 ${world.cell} V0 H${world.cell}" fill="none" stroke="currentColor" stroke-width="16"/></pattern></defs>
+      <rect width="${world.size}" height="${world.size}" fill="url(#drive-blocks)" stroke="currentColor" stroke-width="8"/>
+      <circle class="drive__map-goal" r="44"/><path class="drive__map-car" d="M48 0 L-33 29 L-20 0 L-33 -29 Z"/>
+    </svg>
     <div class="drive__result" role="dialog" aria-modal="true" hidden></div>
     <p class="drive__hint">${esc(t('drive_hint'))}</p>
     <p class="drive__keys">${esc(t('drive_keys'))}</p>
@@ -124,6 +132,11 @@ function start(mode = 'free') {
   $('[data-env-rain]').addEventListener('click', toggleRain);
 
   // holding the radio for 2.5 seconds tunes the next station
+  const presets = $('.drive__station select');
+  const syncPreset = () => { presets.value = onAir() || settings.radioStation || r.country; };
+  syncPreset();
+  radioEvents.addEventListener('tuned', syncPreset);
+  presets.addEventListener('change', () => { haptic('select'); tune(presets.value).catch(() => {}); });
   let hold = null;
   const radio = dash.radio;
   const stopHold = () => { clearTimeout(hold); hold = null; radio.classList.remove('is-holding'); };
@@ -171,14 +184,19 @@ function start(mode = 'free') {
   };
 
   // the numbers over the road: the run without a touch, or the next checkpoint with the time and an arrow to it
-  const hud = { one: $('.drive__hud1'), two: $('.drive__hud2'), arrow: $('.drive__arrow'), text: '' };
+  const hud = { one: $('.drive__hud1'), two: $('.drive__hud2'), arrow: $('.drive__arrow'), map: $('.drive__map'), goal: $('.drive__map-goal'), car: $('.drive__map-car'), text: '' };
   const updateHud = () => {
     const racing = course && !course.done;
     const one = racing ? t('drive_point', { n: course.next + 1, total: course.points.length }) : t('drive_clean', { m: Math.floor(run.clean) });
     const two = racing ? clock(courseTotal(course)) + (rec.race ? ` · ${t('drive_best_t', { t: clock(rec.race) })}` : '') : rec.clean ? t('drive_best_m', { m: rec.clean }) : '';
     if (one + two !== hud.text) { hud.text = one + two; hud.one.textContent = one; hud.two.textContent = two; }
     hud.arrow.style.display = racing ? '' : 'none';
+    hud.map.style.display = racing ? '' : 'none';
     if (racing) {
+      const target = course.points[course.next];
+      hud.goal.setAttribute('cx', target.x);
+      hud.goal.setAttribute('cy', world.size - target.y);
+      hud.car.setAttribute('transform', `translate(${Math.round(car.x)} ${Math.round(world.size - car.y)}) rotate(${Math.round(-car.h * 180 / Math.PI)})`);
       const p = course.points[course.next], dx = p.x - car.x, dy = p.y - car.y;
       const ahead = dx * Math.cos(car.h) + dy * Math.sin(car.h), right = dx * Math.sin(car.h) - dy * Math.cos(car.h);
       hud.arrow.style.transform = `rotate(${(Math.atan2(right, ahead) * 180 / Math.PI).toFixed(0)}deg)`;
@@ -226,12 +244,12 @@ function start(mode = 'free') {
   let inp = { wheelDeg: 0, hand: false };
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    const dt = Math.min(0.2, (now - last) / 1000 || 0);
     last = now;
     if (paused) return;
     acc += dt;
     while (acc >= 1 / 60) { inp = step(1 / 60); acc -= 1 / 60; }
-    shake *= 0.86;
+    shake *= 0.86 ** (dt * 60);
     renderer.draw({ car, traffic, lights, time, shake: shake < 0.2 ? 0 : shake, beacon: course && !course.done ? course.points[course.next] : null });
     dash.update({ car, kmh: Math.abs(car.v) * 3.6, lights, hand: inp.hand, time });
     wheelArt.style.transform = `rotate(${inp.wheelDeg.toFixed(1)}deg)`;
@@ -253,6 +271,7 @@ function start(mode = 'free') {
     closed = true;
     cancelAnimationFrame(raf); stopHold(); clearTimeout(hintTimer);
     if (endRun(run, rec)) saveRecords(store, rec); // a run still going when the game is left may be a record too
+    radioEvents.removeEventListener('tuned', syncPreset);
     controls.destroy(); audio?.stop(); rainAudio?.(); dash.destroy();
     removeEventListener('resize', layout); removeEventListener('orientationchange', layout);
     document.removeEventListener('visibilitychange', onVisible); document.removeEventListener('drive-close', close); removeEventListener('keydown', onKey, true);

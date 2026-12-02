@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import { esc, h } from '../ui.js';
 import { clack, startCarAmbience, tuneStatic } from '../sfx.js';
 import { radioMode, settings, updateSettings } from '../store.js';
@@ -28,8 +29,8 @@ function syncAmbience(playing) {
 document.addEventListener('drive-open', () => syncAmbience(wasPlaying));
 
 /** The scale under the needle: kHz or MHz figures across, the needle at the station. */
-function dialScale(r) {
-  const figures = r.band === 'am' ? ['55', '70', '90', '120', '160'] : ['76', '88', '96', '104', '108'];
+export function dialScale(r) {
+  const figures = r.band === 'am' ? ['530', '800', '1070', '1340', '1610'] : ['76', '84', '92', '100', '108'];
   return `<span class="rx-dial__scale">${figures.map((f) => `<i>${f}</i>`).join('')}</span><b class="rx-dial__needle"></b>`;
 }
 
@@ -37,7 +38,7 @@ function radio(id, car) {
   let drawn = '';
   const draw = (box) => {
     const r = receiver(car ? 'car' : 'home');
-    if (drawn === r.id) return r;
+    if (drawn === r.id && box.querySelector('.dk').dataset.receiver === r.id) return r;
     drawn = r.id;
     const [x, y, w, hgt, type] = r.screen, vh = car ? 240 : 300;
     box.querySelector('.rx__draw').innerHTML = receiverArt(r);
@@ -49,6 +50,10 @@ function radio(id, car) {
     screen.innerHTML = type === 'dial'
       ? `${dialScale(r)}<span class="rx-dial__plate"></span>`
       : `<span class="rx-lcd__top"><b class="rx-lcd__band"></b><b class="rx-lcd__freq"></b></span><span class="rx-lcd__text"><span></span></span>`;
+    if (car) {
+      screen.onpointerdown = (event) => event.stopPropagation();
+      screen.onclick = () => tuneBy(1).catch(() => {});
+    }
     box.querySelector('.dk').dataset.receiver = r.id;
     return r;
   };
@@ -56,6 +61,7 @@ function radio(id, car) {
     const r = draw(box);
     const station = onAir() || settings.radioStation || r.country;
     const f = frequency(station, r);
+    if (car) box.querySelector('.rx__screen').setAttribute('aria-label', `${t('radio_change')} · ${stationName(station, r)} · ${f.text} ${f.unit}`);
     const title = track ? `${track.artist} — ${track.title}${track.year ? ' · ' + track.year : ''}` : '';
     const dial = box.querySelector('.rx-dial__needle');
     if (dial) {
@@ -75,9 +81,9 @@ function radio(id, car) {
   return {
     id, family: 'radio', turnMs: 3000, scrub: 'x', idleScale: 1.06,
     speed: { slow: '', normal: '', fast: '' }, speedUnit: '',
-    deck: () => `<div class="dk dk--radio rx rx--${car ? 'car' : 'home'}" aria-hidden="true">
+    deck: () => `<div class="dk dk--radio rx rx--${car ? 'car' : 'home'}" ${car ? '' : 'aria-hidden="true"'}>
       ${car ? `<div class="rx__glass"></div>` : ''}
-      <div class="rx__body"><div class="rx__draw"></div><div class="rx__screen"></div></div><div class="rx__tag"></div></div>`,
+      <div class="rx__body"><div class="rx__draw"></div>${car ? '<button type="button" class="rx__screen"></button>' : '<div class="rx__screen"></div>'}</div><div class="rx__tag"></div></div>`,
     media(track) {
       const el = h('<div class="record radio-medium"><span></span></div>');
       const anim = spinAnim([el.firstElementChild], this.turnMs);

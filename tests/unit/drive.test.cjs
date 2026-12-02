@@ -184,3 +184,43 @@ test('records: a clean run is a record only from 50 m on, a race counts from the
   assert.equal(R.finishCourse(course, rec).best, false); // slower: the record stays
   assert.equal(R.clock(75.4), '1:15');
 });
+
+test('steering remembers a tap between ticks and releasing one key keeps its alias held', async () => {
+  const { createControls } = await load('controls.js');
+  const previous = global.window;
+  global.window = new EventTarget();
+  const element = () => Object.assign(new EventTarget(), { classList: { toggle() {} } });
+  const parts = Object.fromEntries(['left', 'right', 'gas', 'brake', 'lights', 'horn'].map(name => [name, element()]));
+  const controls = createControls(parts, { horn() {} });
+  const key = (type, code) => window.dispatchEvent(Object.assign(new Event(type), { code }));
+  try {
+    key('keydown', 'KeyD');
+    key('keyup', 'KeyD');
+    assert.ok(controls.read(1 / 60).steer > 0);
+    assert.equal(controls.read(1 / 60).steer, 0);
+    key('keydown', 'KeyA');
+    key('keydown', 'ArrowLeft');
+    key('keyup', 'KeyA');
+    controls.read(1 / 60);
+    assert.ok(controls.read(1 / 60).steer < -0.05);
+    window.dispatchEvent(new Event('blur'));
+    assert.equal(controls.read(1 / 60).steer, 0);
+  } finally {
+    controls.destroy();
+    if (previous === undefined) delete global.window;
+    else global.window = previous;
+  }
+});
+
+test('a steady curve follows the same arc at different physics step sizes', async () => {
+  const { P, spec } = await setup();
+  const turn = hz => {
+    const car = P.makeCar(spec, { x: 0, y: 0, h: 0 });
+    car.v = 10;
+    for (let i = 0; i < hz; i++) P.stepCar(car, { throttle: 0, brake: 0, steer: 0.5 }, 1 / hz, () => true);
+    return car;
+  };
+  const slow = turn(30), fast = turn(120);
+  assert.ok(fast.y < -1 && fast.h < 0);
+  assert.ok(Math.hypot(slow.x - fast.x, slow.y - fast.y) < 0.15);
+});

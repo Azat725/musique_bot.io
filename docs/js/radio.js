@@ -6,8 +6,7 @@ import { RECEIVERS, receiverById } from './devices/receivers.js';
 import { esc, h, haptic, sheet, toast } from './ui.js';
 
 /** The radio as a time machine: the receiver sets the era and its home country (a Fiat 500 of 1965 plays Italy's
- *  sixties). Its stations are the same decade in seven countries, plus "Your wave": from your favourites when there are enough
- *  of them (shuffled, nothing is searched), otherwise picked by the server from what you have played.
+ *  sixties). Seven country presets share its decade. The personal preset plays the Side B queue.
  *  The receiver, not a menu, decides what you hear: one model, one era, countries on its buttons. */
 
 export const COUNTRIES = ['us', 'uk', 'ussr', 'de', 'fr', 'it', 'jp'];
@@ -30,7 +29,7 @@ export function frequency(id, r = receiver()) {
 
 /** A station's name: the country's radio of that time (after 1991 the Soviet one is Russia's, said as such). */
 export function stationName(id, r = receiver()) {
-  if (id === 'mine') return t('station_mine');
+  if (id === 'mine') return t('radio_personal_station');
   if (id === 'ussr' && decadeOf(r) >= 1990) return t('station_ru');
   return t('station_' + id);
 }
@@ -110,8 +109,12 @@ async function refill() {
   }
 }
 
-export async function startWave(seed) {
-  const seq = ++tuning, session = player.queueSession;
+export function startWave(seed) {
+  return playWave(seed, ++tuning);
+}
+
+async function playWave(seed, seq) {
+  const session = player.queueSession;
   const tracks = await waveBatch(seed, new Set());
   if (seq !== tuning || session !== player.queueSession || !tracks.length) return false;
   player.playQueue(tracks);
@@ -131,7 +134,7 @@ export async function tune(id = settings.radioStation || receiver().country) {
   events.dispatchEvent(new CustomEvent('tuning', { detail: { id } }));
   try {
     if (id === 'mine') {
-      if (!await startWave(player.current)) throw new Error('empty');
+      if (!await playWave(player.current, seq)) throw new Error('empty');
       onAirSession = player.queueSession;
       events.dispatchEvent(new CustomEvent('tuned', { detail: { id } }));
       return true;
@@ -144,7 +147,7 @@ export async function tune(id = settings.radioStation || receiver().country) {
     events.dispatchEvent(new CustomEvent('tuned', { detail: { id } }));
     return true;
   } catch {
-    if (seq !== tuning && id !== 'mine') return false;
+    if (seq !== tuning) return false;
     events.dispatchEvent(new CustomEvent('failed', { detail: { id } }));
     toast(t(id === 'mine' ? 'radio_mine_empty' : 'radio_no_match'), 'error');
     return false;

@@ -77,3 +77,15 @@
 .drive.is-portrait .drive__exit { z-index: 3; }
 .drive-warn { margin: 0 0 var(--s3); font-size: 15px; line-height: 1.45; color: var(--text-2); }
 @media (prefers-reduced-motion: reduce) { .drive, .drive * { animation: none !important; transition: none !important; } }
+
+button.dv-radio { appearance: none; border: 0; text-align: start; --size: var(--dw); }
+.dv-radio--dial > .rx-dial__scale { position: absolute; display: flex; }
+.dv-radio--dial > .dv-radio__a { position: absolute; inset: auto 4% 5%; text-align: center; font-family: var(--font-serif); }
+.dv-radio--dial > .dv-radio__b, .dv-radio--dial > .dv-radio__needle { display: none; }
+@media (prefers-reduced-motion: reduce) { .dv-radio__b.is-long > span { animation: none; padding-left: 0; } }
+.drive__map { position: absolute; top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px) + 60px); right: max(var(--gutter), env(safe-area-inset-right)); width: clamp(58px, 17vh, 108px); aspect-ratio: 1; background: #101721e8; color: #64707b; border: 1px solid currentColor; border-radius: var(--r-sm); pointer-events: none; }
+.drive__map-goal { fill: none; stroke: #f3bf52; stroke-width: 20; }
+.drive__map-car { fill: #fff5db; }
+.drive__station { position: relative; }
+.drive__station select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.drive__station:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

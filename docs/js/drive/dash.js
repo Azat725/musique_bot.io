@@ -1,5 +1,7 @@
+import { dialScale } from '../devices/radio.js';
+import { t } from '../i18n.js';
 import { settings } from '../store.js';
-import { frequency, onAir, stationName } from '../radio.js';
+import { frequency, onAir, stationName, tuneBy } from '../radio.js';
 import { player } from '../player.js';
 
 /** The dashboard of the game is the dashboard of the chosen car, the very drawing the radio view shows (its dials, its
@@ -27,15 +29,15 @@ export function mountDash(box, wheelBox, r) {
   const [sx, sy, sw, sh, type] = r.screen;
   const kind = type.startsWith('lcd') ? 'lcd' : type, tone = type.includes('-') ? type.split('-')[1] : '';
   box.innerHTML = `<svg viewBox="0 30 400 210" aria-hidden="true">${dash}</svg>
-    <div class="dv-radio dv-radio--${kind} ${tone ? 'dv-radio--' + tone : ''}" style="left:${sx / 4}%;top:${(sy - 30) / 2.1}%;width:${sw / 4}%;height:${sh / 2.1}%">
-      <span class="dv-radio__a"></span><span class="dv-radio__b"><span></span></span><i class="dv-radio__needle"></i><i class="dv-radio__bar"></i></div>
+    <button type="button" class="dv-radio dv-radio--${kind} ${tone ? 'dv-radio--' + tone : ''}" style="left:${sx / 4}%;top:${(sy - 30) / 2.1}%;width:${sw / 4}%;height:${sh / 2.1}%">
+      ${kind === 'dial' ? dialScale(r) : ''}<span class="dv-radio__a"></span><span class="dv-radio__b"><span></span></span><i class="dv-radio__needle"></i><i class="dv-radio__bar"></i></button>
     <div class="dv-lamps"><span class="dv-lamp dv-lamp--lights" data-lamp="lights"></span><span class="dv-lamp dv-lamp--brake" data-lamp="brake"></span></div>`;
   wheelBox.innerHTML = `<svg viewBox="-28 148 240 240" aria-hidden="true">${wheel}</svg>`;
   const needles = [...box.querySelectorAll('.rx-needle')];
   if (SWAP.has(r.id) && needles.length > 1) needles.reverse();
   const segs = { speed: [...box.querySelectorAll('.rx-seg[data-bar="speed"]')], rev: [...box.querySelectorAll('.rx-seg[data-bar="rev"]')] };
   const odd = ODD[r.id], screen = box.querySelector('.dv-radio'), a = screen.querySelector('.dv-radio__a'), b = screen.querySelector('.dv-radio__b > span');
-  const needle = screen.querySelector('.dv-radio__needle'), lamps = { lights: box.querySelector('[data-lamp="lights"]'), brake: box.querySelector('[data-lamp="brake"]') };
+  const needle = screen.querySelector('.rx-dial__needle, .dv-radio__needle'), lamps = { lights: box.querySelector('[data-lamp="lights"]'), brake: box.querySelector('[data-lamp="brake"]') };
   const last = new Map();
   const turn = (el, frac) => {
     const f = Math.max(0, Math.min(1, frac)), key = Math.round(f * 400);
@@ -43,15 +45,26 @@ export function mountDash(box, wheelBox, r) {
     last.set(el, key);
     el.style.transform = odd ? (odd.slide ? `translateX(${(f * odd.span).toFixed(1)}px)` : `rotate(${(f * odd.span).toFixed(1)}deg)`) : `rotate(${(-10 + f * 240).toFixed(1)}deg)`;
   };
-  const bars = (list, frac) => list.forEach((el, i) => { el.style.opacity = i / list.length < frac ? 1 : 0.14; });
+  const bars = (list, frac) => {
+    const lit = Math.ceil(list.length * frac);
+    if (last.get(list) === lit) return;
+    last.set(list, lit);
+    list.forEach((el, i) => { el.style.opacity = i < lit ? 1 : 0.14; });
+  };
 
   let text = '', shown = 0;
   const showRadio = () => {
     const station = onAir() || settings.radioStation || r.country, f = frequency(station, r), track = player.current;
     const first = `${r.band === 'am' ? 'AM' : 'FM'} ${f.text} ${stationName(station, r)}`, second = track ? `${track.artist} — ${track.title}` : '';
-    if (text !== first + second) { text = first + second; a.textContent = first; b.textContent = second; b.parentElement.classList.toggle('is-long', second.length > 22); }
+    if (text !== first + second) { text = first + second; screen.setAttribute('aria-label', `${t('radio_change')} · ${first}`); a.textContent = kind === 'dial' ? stationName(station, r) : first; b.textContent = second; b.parentElement.classList.toggle('is-long', second.length > 22); }
     needle.style.left = `${Math.min(96, Math.max(4, f.at * 100))}%`;
   };
+  screen.addEventListener('keydown', (event) => {
+    if (event.code === 'Space') event.stopPropagation();
+  });
+  screen.addEventListener('click', (event) => {
+    if (event.detail === 0) tuneBy(1).catch(() => {});
+  });
   showRadio();
 
   return {

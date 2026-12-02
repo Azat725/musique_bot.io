@@ -54,3 +54,22 @@ test('night mode: on, off, or by the clock from 22:00 to 07:00', async () => {
   settings.radioNight = 'auto';
   for (const [hour, night] of [[6, true], [7, false], [12, false], [21, false], [22, true], [23, true], [0, true]]) assert.equal(r.nightOn(at(hour)), night, `${hour}:30`);
 });
+
+test('the dial cycles between the personal Side B preset and the home country', async () => {
+  const { radio: r } = await radio();
+  assert.equal(r.stationName('mine'), 'radio_personal_station');
+  await r.tune('it');
+  await r.tuneBy(-1);
+  assert.equal(r.onAir(), 'mine');
+  await r.tuneBy(1);
+  assert.equal(r.onAir(), 'it');
+});
+
+test('switching away during personal station tuning does not report a failure', async () => {
+  const { radio: r, calls } = await radio();
+  const personal = r.tune('mine');
+  await r.tune('it');
+  assert.equal(await personal, false);
+  assert.deepEqual(calls.toast, []);
+  assert.equal(r.onAir(), 'it');
+});

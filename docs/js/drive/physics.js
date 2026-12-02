@@ -49,7 +49,9 @@ export function stepCar(car, input, dt, onRoad) {
   // steering: how fast the nose swings depends on speed and wheelbase
   const yaw = clamp(car.v * Math.tan(car.wheel) / s.wheelbase, -1.5, 1.5);
   const h = car.h + yaw * dt;
-  const nx = car.x + Math.cos(h) * car.v * dt, ny = car.y + Math.sin(h) * car.v * dt;
+  const midHeading = (car.h + h) / 2;
+  const travel = (v0 + car.v) * 0.5 * dt;
+  const nx = car.x + Math.cos(midHeading) * travel, ny = car.y + Math.sin(midHeading) * travel;
   const fits = (x, y, hh) => outline(car, x, y, hh).every(([px, py]) => onRoad(px, py));
   let bump = 0;
   if (fits(nx, ny, h)) { car.x = nx; car.y = ny; car.h = h; }
