@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import time
 import wave
+from email.utils import parsedate_to_datetime
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -23,7 +24,7 @@ import httpx
 import yt_dlp
 from ytmusicapi import YTMusic
 
-from . import config, db, radio, sources
+from . import config, db, metrics, radio, sources
 
 log = logging.getLogger("musique.music")
 
@@ -48,6 +49,8 @@ _home_lock = asyncio.Lock()
 _NICE = shutil.which("nice")  # Linux (the VPS); elsewhere background encodes simply run at normal priority
 FFMPEG_TIMEOUT = 300
 _yt_blocked_until = 0.0
+_yt_probing = False
+_yt_backoff = 0
 
 AUDIO_EXTS = {".m4a", ".mp3", ".webm", ".opus", ".ogg"}
 LITE_DIR = config.CACHE_DIR / "lite"
@@ -173,7 +176,8 @@ downloads = Gate(DOWNLOADS, bg_max=2)
 def status() -> dict:
     """For the owner's /status: the downloads' line and whether YouTube is refusing us now."""
     return {"slots": DOWNLOADS - downloads.free, "slots_total": DOWNLOADS, "waiting": downloads.waiting,
-            "yt_pause": max(0.0, _yt_blocked_until - time.time()), "files": len(_files)}
+            "yt_pause": max(0.0, _yt_blocked_until - time.time()), "yt_probe": bool(_yt_blocked_until and time.time() >= _yt_blocked_until),
+            "files": len(_files)}
 
 
 def cache_bytes() -> int:
@@ -225,6 +229,8 @@ def _in_worker(fn, *args):
     try:
         return fn(*args)
     except Exception as e:  # yt-dlp's own errors do not always survive the trip between processes; their text does
+        if fn is _yt_download:
+            raise _DownloadRefusal(str(e), _retry_after(e)) from None
         raise RuntimeError(str(e)) from None
 
 
@@ -826,10 +832,12 @@ def _sc_info(url: str) -> dict | Exception:
         return e
 
 
-def _sc_download(vid: str, meta: dict) -> Path:
+def _sc_download(vid: str, meta: dict, known=None, skip=None) -> tuple[Path, str]:
     last_error: Exception | None = None
     # candidates in score order, resolved one at a time: the best one usually works
-    for url in _sc_pick(meta):
+    for url in dict.fromkeys([known] if known else _sc_pick(meta)):
+        if url == skip:
+            continue
         info = _sc_info(url)
         if isinstance(info, Exception):
             last_error = info
@@ -848,7 +856,7 @@ def _sc_download(vid: str, meta: dict) -> Path:
             else:
                 dest = config.CACHE_DIR / f"{vid}.{info.get('ext', 'mp3')}"
                 sources.stream_to(info['url'], dest, headers)
-            return dest
+            return dest, url
         except Exception as e:  # DRM, geo-blocks, etc. — try next candidate
             last_error = e
     raise RuntimeError(f"no SoundCloud match: {last_error}")
@@ -906,10 +914,19 @@ def _spawn(coro) -> asyncio.Task:
     return task
 
 
+_recent_touches: dict[Path, float] = {}
+
+
 def _touch(path: Path) -> Path:
     """Mark a cached file as just heard, so the tidy-up keeps what people listen to."""
+    now = time.monotonic()
+    if now - _recent_touches.get(path, -1e9) < 60:
+        return path
     try:
         os.utime(path)
+        _recent_touches.pop(path, None)
+        _recent_touches[path] = now
+        _trim(_recent_touches, 5000)
     except OSError:
         pass
     return path
@@ -949,23 +966,55 @@ def failure(vid: str) -> str:
     return _why.get(vid, "")
 
 
-_block_hits: list[float] = []
+_block_hits: dict[str, float] = {}
 BLOCK_HITS, BLOCK_WINDOW, BLOCK_PAUSE = 3, 120, 300
 
 
-def _mark_if_blocked(e: Exception) -> None:
-    """YouTube refusing us (a bot check, 429, 403 on the media: the URL bound to another IP): after a few refusals in
-    a short while it is skipped for some minutes instead of paying for it on every track. One refusal is not enough:
-    a single odd video must not switch YouTube off for everyone."""
-    global _yt_blocked_until
-    msg = str(e).lower()
-    if "not a bot" in msg or "429" in msg or "sign in" in msg or "403" in msg:
-        now = time.time()
-        _block_hits[:] = [t for t in _block_hits if now - t < BLOCK_WINDOW] + [now]
-        if len(_block_hits) >= BLOCK_HITS:
-            _yt_blocked_until = now + BLOCK_PAUSE
-            _block_hits.clear()
-            log.warning("YouTube refuses downloads: skipped for %d s", BLOCK_PAUSE)
+class _DownloadRefusal(RuntimeError):
+    def __init__(self, message, retry_after):
+        super().__init__(message, retry_after)
+        self.retry_after = retry_after
+
+    def __str__(self):
+        return self.args[0]
+
+
+def _retry_after(error):
+    seen = set()
+    while error and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, _DownloadRefusal):
+            return error.retry_after
+        headers = getattr(error, 'headers', None) or getattr(getattr(error, 'response', None), 'headers', {})
+        value = (headers or {}).get('Retry-After')
+        if value:
+            try:
+                return max(0, int(value))
+            except ValueError:
+                try:
+                    return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        error = (getattr(error, 'cause', None) or error.__cause__ or error.__context__
+                 or (getattr(error, 'exc_info', None) or (None, None))[1])
+    return 0
+
+
+def _mark_if_blocked(vid, error, probe=False):
+    global _yt_blocked_until, _yt_backoff
+    delay = _retry_after(error)
+    msg = str(error).lower()
+    if not (probe or delay or any(word in msg for word in ('not a bot', '429', 'sign in', '403'))):
+        return
+    now = time.time()
+    for track in list(_block_hits):
+        if now - _block_hits[track] >= BLOCK_WINDOW:
+            del _block_hits[track]
+    _block_hits[vid] = now
+    if delay or probe or len(_block_hits) >= BLOCK_HITS:
+        _yt_backoff = min(3600, _yt_backoff * 2) if probe else BLOCK_PAUSE
+        _yt_blocked_until = now + max(_yt_backoff, delay)
+        _block_hits.clear()
 
 
 _locks: dict[str, list] = {}  # key -> [lock, how many hold or wait for it]; gone when nobody does
@@ -1025,6 +1074,7 @@ async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Pat
     """Download the track to the local cache: everything is played, rendered and sent from there."""
     path = _cached_file(vid)
     if path:
+        metrics.playback("cache")
         return _touch(path)
     job = _downloads.get(vid)
     if job is None:
@@ -1050,27 +1100,72 @@ async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Pat
 
 
 async def _fetch(vid: str) -> Path:
+    try:
+        return await _fetch_audio(vid)
+    except Exception:
+        metrics.playback("failed")
+        raise
+
+
+async def _fetch_audio(vid: str) -> Path:
     path = _cached_file(vid)
     if path:
         return path
     if sources.is_external(vid):
         return _keep(vid, await sources.download(vid, config.CACHE_DIR))
-    if time.time() > _yt_blocked_until:
+    global _yt_blocked_until, _yt_backoff, _yt_probing
+    if time.time() >= _yt_blocked_until and not _yt_probing:
+        probe = bool(_yt_blocked_until)
+        _yt_probing = probe
         try:
-            return _keep(vid, await _offload(_yt_download, vid))
+            result = await _offload(_yt_download, vid)
         except Exception as e:
             log.warning("YouTube download failed for %s: %s", vid, str(e)[:160])
-            _mark_if_blocked(e)
+            if probe or not _yt_blocked_until:
+                _mark_if_blocked(vid, e, probe)
+            elif (delay := _retry_after(e)):
+                _yt_blocked_until = max(_yt_blocked_until, time.time() + delay)
             note_failure(vid, e)
+        else:
+            if probe:
+                _yt_blocked_until = _yt_backoff = 0
+            return _keep(vid, result)
+        finally:
+            if probe:
+                _yt_probing = False
     # the same song elsewhere, looked for by what the server itself knows of it: never by what a client claimed
-    meta = await track_meta(vid, trusted=True)
-    if not meta:
-        raise LookupError("unknown track")
+    path = await _fallback_audio(vid)
+    path = _keep(vid, path)
+    metrics.playback("fallback")
+    return path
+
+
+async def _fallback_audio(vid: str) -> Path:
+    saved = await sources.remembered_match(vid)
+    meta = saved[0] if saved else await track_meta(vid, trusted=True)
+    if not meta or not meta.get("duration") or not sources.words(meta["artist"]):
+        raise LookupError("missing recording identity")
+    skip = None
+    if saved:
+        _, provider, ref = saved
+        skip = (provider, ref)
+        try:
+            if provider == "sc":
+                path, _ = await _offload(_sc_download, vid, meta, ref)
+                return path
+            module = sources.PROVIDERS.get(provider)
+            if module in sources.active():
+                return await asyncio.to_thread(module.download, ref, config.CACHE_DIR / vid)
+        except Exception as exc:
+            log.info("Saved fallback failed for %s: %s", vid, str(exc)[:120])
     try:
-        return _keep(vid, await _offload(_sc_download, vid, meta))
-    except Exception as e:
-        log.warning("SoundCloud failed for %s: %s", vid, str(e)[:160])
-        return _keep(vid, await sources.find_audio(meta, config.CACHE_DIR, vid))
+        path, ref = await _offload(_sc_download, vid, meta, None, skip[1] if skip and skip[0] == "sc" else None)
+        provider = "sc"
+    except Exception as exc:
+        log.warning("SoundCloud failed for %s: %s", vid, str(exc)[:160])
+        path, provider, ref = await sources.find_audio(meta, config.CACHE_DIR, vid, skip)
+    await sources.remember_match(vid, meta, provider, ref)
+    return path
 
 
 def _encode(src: Path, dest: Path, bitrate: str, background: bool = False) -> None:

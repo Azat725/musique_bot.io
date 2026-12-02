@@ -740,6 +740,7 @@ async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str =
             work = music.fx_file(vid, fx)
         else:
             if cached := music.ready_original(vid):
+                metrics.playback("cache")
                 return _send_file(cached)
             work = music.play_file(vid)
             early = lambda: _early_audio(vid, request)

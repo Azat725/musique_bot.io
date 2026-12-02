@@ -1,6 +1,7 @@
 """What the owner can see of the server's health: counters kept in memory only (nothing is written to disk, nothing
 identifies a person), and the rules that decide when to raise an alarm. No imports from the rest of the server, so it is
 easy to test. Every container here is bounded."""
+import math
 import time
 from collections import deque
 
@@ -27,6 +28,25 @@ def hit(status: int, now: float | None = None) -> None:
             cell[3] += 1
     elif status == 429:
         cell[4] += 1
+
+
+# These count server work, including prefetches, rather than unique listeners.
+_OUTCOMES = ("cache", "fallback", "failed")
+_playback = [[-1, 0, 0, 0] for _ in range(MINUTES)]
+
+
+def playback(outcome: str, now: float | None = None) -> None:
+    minute = int((time.time() if now is None else now) // 60)
+    cell = _playback[minute % MINUTES]
+    if cell[0] != minute:
+        cell[:] = [minute, 0, 0, 0]
+    cell[1 + _OUTCOMES.index(outcome)] += 1
+
+
+def playback_window(now: float) -> dict:
+    minute = int(now // 60)
+    return {name: sum(cell[i] for cell in _playback if 0 <= minute - cell[0] < MINUTES)
+            for i, name in enumerate(_OUTCOMES, 1)}
 
 
 def seen(user_id: int, now: float | None = None) -> None:
@@ -60,7 +80,7 @@ def snapshot(now: float | None = None) -> dict:
         if now - t > ONLINE_WINDOW:
             break
         online += 1
-    return {"uptime": now - started, "online": online, "hour": window(MINUTES, now), "ten": window(10, now),
+    return {"uptime": now - started, "online": online, "playback": playback_window(now), "hour": window(MINUTES, now), "ten": window(10, now),
             "errors": [text for _, text in list(_errors)[-5:]]}
 
 
@@ -91,11 +111,11 @@ class Alarms:
 _TEXT = {
     "ru": {"title": "Состояние сервера", "up": "Работает", "online": "Онлайн за 5 минут", "req": "Запросов за час", "err": "из них ошибок",
            "busy": "«занято» (503)", "limited": "слишком часто (429)", "dl": "Загрузки", "slots": "заняты", "wait": "ждут",
-           "yt": "YouTube", "yt_ok": "работает", "yt_pause": "пауза ещё {n} мин", "cache": "Кэш", "files": "файлов", "disk": "Диск свободно",
+           "yt": "YouTube", "yt_ok": "загрузки разрешены", "probe": "ожидается подтверждение загрузкой", "audio": "Аудио за час", "outcomes": "обращений к кэшу / загрузок из резерва / неудачных загрузок", "yt_pause": "пауза ещё {n} мин", "cache": "Кэш", "files": "файлов", "disk": "Диск свободно",
            "db": "База", "backup": "Резервная копия", "ago": "{n} ч назад", "none": "ещё не было", "errors": "Последние ошибки", "d": "д", "h": "ч", "m": "мин"},
     "en": {"title": "Server status", "up": "Up", "online": "Online in 5 minutes", "req": "Requests in the last hour", "err": "of them errors",
            "busy": "busy (503)", "limited": "too often (429)", "dl": "Downloads", "slots": "busy", "wait": "waiting",
-           "yt": "YouTube", "yt_ok": "working", "yt_pause": "paused for {n} more min", "cache": "Cache", "files": "files", "disk": "Disk free",
+           "yt": "YouTube", "yt_ok": "downloads enabled", "probe": "awaiting a confirmed download", "audio": "Audio in the last hour", "outcomes": "cache hits / fallback downloads / failed downloads", "yt_pause": "paused for {n} more min", "cache": "Cache", "files": "files", "disk": "Disk free",
            "db": "Database", "backup": "Last backup", "ago": "{n} h ago", "none": "none yet", "errors": "Latest errors", "d": "d", "h": "h", "m": "min"},
 }
 
@@ -108,13 +128,16 @@ def status_text(lang: str, snap: dict, state: dict) -> str:
     days, hours, mins = up // 86400, up % 86400 // 3600, up % 3600 // 60
     hour = snap["hour"]
     gb = 1024 ** 3
+    counts = snap["playback"]
+    yt = t["probe"] if state.get("yt_probe") else t["yt_ok"]
     lines = [
         f"<b>{t['title']}</b>",
         f"{t['up']}: {days} {t['d']} {hours} {t['h']} {mins} {t['m']}",
         f"{t['online']}: {snap['online']}",
         f"{t['req']}: {hour['requests']}, {t['err']}: {hour['errors']}; {t['busy']}: {hour['busy']}; {t['limited']}: {hour['limited']}",
         f"{t['dl']}: {state['slots']}/{state['slots_total']} {t['slots']}, {state['waiting']} {t['wait']}",
-        f"{t['yt']}: " + (t["yt_ok"] if state["yt_pause"] <= 0 else t["yt_pause"].format(n=int(state["yt_pause"] // 60) + 1)),
+        f"{t['audio']}: {counts['cache']} / {counts['fallback']} / {counts['failed']} ({t['outcomes']})",
+        f"{t['yt']}: " + (yt if state["yt_pause"] <= 0 else t["yt_pause"].format(n=math.ceil(state["yt_pause"] / 60))),
         f"{t['cache']}: {state['files']} {t['files']}, {state['cache_bytes'] / gb:.1f} GB",
         f"{t['disk']}: {state['disk_free'] / gb:.1f} GB ({100 * state['disk_free'] / max(1, state['disk_total']):.0f}%)",
         f"{t['db']}: {state['db_bytes'] / 1048576:.0f} MB",
@@ -132,7 +155,8 @@ def alarm_conditions(snap: dict, state: dict, lang: str = "ru") -> dict:
     ten = snap["ten"]
     free_pct = 100 * state["disk_free"] / max(1, state["disk_total"])
     return {
-        "youtube": (state["yt_pause"] > 0, "YouTube заблокировал загрузки, новые треки не качаются" if ru else "YouTube is refusing downloads, new tracks cannot be fetched", 0),
+        "youtube": (state["yt_pause"] > 0 or bool(state.get("yt_probe")), "Отказы YouTube. Для новых треков пробуем резервные источники" if ru else "YouTube downloads degraded. Trying fallback sources", 0),
+        "audio": (snap["playback"]["failed"] > 0, "За час были неудачные загрузки аудио" if ru else "Some audio downloads failed in the last hour", 0),
         "queue": (state["waiting"] > 100, "Очередь загрузок забита (ждут больше 100)" if ru else "The download queue is jammed (over 100 waiting)", 120),
         "disk": (free_pct < 10, f"На диске осталось {free_pct:.0f}%" if ru else f"Only {free_pct:.0f}% of the disk is free", 0),
         "errors": (ten["requests"] >= 50 and ten["errors"] / ten["requests"] > 0.05, "Больше 5% запросов заканчиваются ошибкой сервера" if ru else "Over 5% of requests end in a server error", 0),

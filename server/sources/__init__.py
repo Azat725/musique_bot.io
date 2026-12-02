@@ -5,6 +5,7 @@ download(ref, dest_base) -> Path (blocking, run in a thread). Track ids are "<pr
 the provider's own reference (a URL, an item path) is kept in the `sources` table.
 """
 import asyncio
+import json
 import logging
 import re
 from pathlib import Path
@@ -132,25 +133,45 @@ async def download(track_id: str, cache_dir: Path) -> Path:
     return await asyncio.to_thread(provider.download, ref, cache_dir / track_id)
 
 
-async def find_audio(meta: dict, cache_dir: Path, vid: str) -> Path:
-    """Last resort for a YouTube track nothing else could play: the same song on an audio site."""
-    query = f"{meta['artist']} {meta['title']}" if meta["artist"] != "—" else meta["title"]
+async def remembered_match(vid: str):
+    value = await db.source_ref("fallback:" + vid)
+    return json.loads(value) if value else None
+
+
+async def remember_match(vid, meta, provider, ref):
+    identity = {key: meta[key] for key in ("artist", "title", "duration")}
+    await db.save_sources([("fallback:" + vid, json.dumps([identity, provider, ref]))])
+
+
+async def find_audio(meta: dict, cache_dir: Path, vid: str, skip=None):
+    """Search concurrently, download only one strictly matching recording at a time."""
+    query = f"{meta['artist']} {meta['title']}"
     async with httpx.AsyncClient(headers=HEADERS, timeout=SEARCH_TIMEOUT, follow_redirects=True) as client:
-        for p in (zaycev, jamendo, rutube):
-            if p not in active():
-                continue
+        async def lookup(provider):
             try:
-                found = await asyncio.wait_for(p.search(client, query), SEARCH_TIMEOUT + 1)
-            except Exception as e:
-                log.info("%s fallback search failed: %s", p.NAME, str(e)[:120])
-                continue
-            for track, ref in found:
-                if not same_recording(meta, track['artist'], track['title'], track['duration']):
-                    continue
-                try:
-                    return await asyncio.to_thread(p.download, ref, cache_dir / vid)
-                except Exception as e:
-                    log.info("%s fallback download failed: %s", p.NAME, str(e)[:120])
+                rows = await asyncio.wait_for(provider.search(client, query), SEARCH_TIMEOUT + 1)
+                return provider, rows
+            except Exception as exc:
+                log.info("%s fallback search failed: %s", provider.NAME, str(exc)[:120])
+                return provider, []
+
+        tasks = [asyncio.create_task(lookup(provider)) for provider in active()]
+        try:
+            for task in asyncio.as_completed(tasks):
+                provider, rows = await task
+                for track, ref in rows:
+                    if (provider.PREFIX, ref) == skip or not same_recording(
+                            meta, track['artist'], track['title'], track['duration']):
+                        continue
+                    try:
+                        path = await asyncio.to_thread(provider.download, ref, cache_dir / vid)
+                        return path, provider.PREFIX, ref
+                    except Exception as exc:
+                        log.info("%s fallback download failed: %s", provider.NAME, str(exc)[:120])
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     raise LookupError("no match on other sources")
 
 

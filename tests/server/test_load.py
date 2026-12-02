@@ -145,14 +145,32 @@ class SharedDownloadTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(started, [])
         self.assertEqual(gate.free, 1)
 
+    def test_repeat_range_reads_touch_the_cache_once_per_minute(self):
+        path = Path("cached.m4a")
+        with patch.object(music, "_recent_touches", {}), patch.object(music.os, "utime") as touch:
+            with patch.object(music.time, "monotonic", side_effect=[100, 103, 161]):
+                for _ in range(3):
+                    self.assertEqual(music._touch(path), path)
+            self.assertEqual(touch.call_count, 2)
+
     def test_one_refusal_does_not_switch_youtube_off(self):
         music._block_hits.clear()
         with patch.object(music, "_yt_blocked_until", 0.0):
-            music._mark_if_blocked(RuntimeError("HTTP Error 403: Forbidden"))
+            for _ in range(5):
+                music._mark_if_blocked("a", RuntimeError("HTTP Error 403: Forbidden"))
             self.assertEqual(music._yt_blocked_until, 0.0)
-            music._mark_if_blocked(RuntimeError("HTTP Error 429"))
-            music._mark_if_blocked(RuntimeError("Sign in to confirm you're not a bot"))
+            music._mark_if_blocked("b", RuntimeError("HTTP Error 429"))
+            music._mark_if_blocked("c", RuntimeError("Sign in to confirm you're not a bot"))
             self.assertGreater(music._yt_blocked_until, 0.0)
+
+    def test_probe_backoff_and_retry_after(self):
+        error = RuntimeError("HTTP Error 429")
+        error.headers = {"Retry-After": "1000"}
+        with patch.object(music.time, "time", return_value=100), patch.object(music, "_yt_blocked_until", 0), patch.object(music, "_yt_backoff", 0):
+            music._mark_if_blocked("a", error)
+            self.assertEqual(music._yt_blocked_until, 1100)
+            music._mark_if_blocked("b", RuntimeError("timeout"), probe=True)
+            self.assertEqual(music._yt_backoff, 600)
 
 
 class DatabaseTests(unittest.IsolatedAsyncioTestCase):

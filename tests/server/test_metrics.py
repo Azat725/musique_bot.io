@@ -1,5 +1,7 @@
 import os
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("BOT_TOKEN", "123:TEST")
 
@@ -9,6 +11,8 @@ from server import metrics  # noqa: E402
 def fresh():
     for cell in metrics._ring:
         cell[:] = [-1, 0, 0, 0, 0]
+    for cell in metrics._playback:
+        cell[:] = [-1, 0, 0, 0]
     metrics._seen.clear()
     metrics._errors.clear()
 
@@ -29,6 +33,12 @@ class Counters(unittest.TestCase):
         self.assertEqual(metrics.window(60, later)["requests"], 1)
         self.assertEqual(len(metrics._ring), metrics.MINUTES)
 
+    def test_audio_hour_expires_and_reuses_slot(self):
+        metrics.playback("failed", 0)
+        metrics.playback("fallback", 3599)
+        metrics.playback("cache", 3600)
+        self.assertEqual(metrics.snapshot(3600)["playback"], {"failed": 0, "fallback": 1, "cache": 1})
+
     def test_online_counts_the_recent_and_is_bounded(self):
         for i in range(metrics.ONLINE_MAX + 50):
             metrics.seen(i, 1000.0)
@@ -44,6 +54,20 @@ class Counters(unittest.TestCase):
         self.assertEqual(len(metrics._errors), 20)
         self.assertTrue(all(len(text) <= 200 for _, text in metrics._errors))
         self.assertEqual(len(metrics.snapshot()["errors"]), 5)
+
+
+class DownloadOutcomes(unittest.IsolatedAsyncioTestCase):
+    async def test_success_and_failure_during_pause(self):
+        from server import music
+
+        fresh()
+        with patch.object(music, "_yt_blocked_until", float("inf")), \
+                patch.object(music, "_cached_file", return_value=None), \
+                patch.object(music, "_fallback_audio", side_effect=[Path("track.mp3"), LookupError()]):
+            self.assertEqual(await music._fetch("abcdefghijk"), Path("track.mp3"))
+            with self.assertRaises(LookupError):
+                await music._fetch("abcdefghijk")
+        self.assertEqual(metrics.snapshot()["playback"], {"cache": 0, "fallback": 1, "failed": 1})
 
 
 class AlarmRules(unittest.TestCase):
@@ -77,6 +101,11 @@ class AlarmRules(unittest.TestCase):
         healthy = {**state, "waiting": 0, "yt_pause": 0, "disk_free": 10 * gb, "backup_age": 3600}
         fresh()
         self.assertFalse(any(v[0] for v in metrics.alarm_conditions(metrics.snapshot(), healthy).values()))
+        alarms = metrics.Alarms()
+        alarms.check(metrics.alarm_conditions(metrics.snapshot(), state), 0)
+        probing = {**healthy, "yt_probe": True}
+        self.assertNotIn("✅ youtube: ok", alarms.check(metrics.alarm_conditions(metrics.snapshot(), probing), 301))
+        self.assertIn("✅ youtube: ok", alarms.check(metrics.alarm_conditions(metrics.snapshot(), healthy), 310))
         for lang in ("ru", "en"):
             text = metrics.status_text(lang, metrics.snapshot(), state)
             self.assertIn("YouTube", text)
