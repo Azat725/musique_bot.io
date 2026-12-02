@@ -90,8 +90,10 @@ function start(mode = 'free') {
     <button class="drive__exit icon-btn" aria-label="${esc(t('drive_exit'))}">${icon('close')}</button>
     <div class="drive__hud"><svg class="drive__arrow" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -10 L8 7 L0 3 L-8 7 Z"/></svg><div><b class="drive__hud1"></b><span class="drive__hud2"></span></div></div>
     <svg class="drive__map" viewBox="-50 -50 ${world.size + 100} ${world.size + 100}" aria-hidden="true" style="display:none">
-      <defs><pattern id="drive-blocks" width="${world.cell}" height="${world.cell}" patternUnits="userSpaceOnUse"><path d="M0 ${world.cell} V0 H${world.cell}" fill="none" stroke="currentColor" stroke-width="16"/></pattern></defs>
-      <rect width="${world.size}" height="${world.size}" fill="url(#drive-blocks)" stroke="currentColor" stroke-width="8"/>
+      <g transform="translate(0 ${world.size}) scale(1 -1)">
+        <rect y="${world.river.y0}" width="${world.size}" height="${world.river.y1 - world.river.y0}" fill="#315766"/>
+        <path d="${world.roads.map(r => `M${r.x0} ${r.y0}L${r.x1} ${r.y1}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="16"/>
+      </g>
       <circle class="drive__map-goal" r="44"/><path class="drive__map-car" d="M48 0 L-33 29 L-20 0 L-33 -29 Z"/>
     </svg>
     <div class="drive__result" role="dialog" aria-modal="true" hidden></div>

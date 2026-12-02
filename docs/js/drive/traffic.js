@@ -37,9 +37,23 @@ export function makeTraffic(world, rnd, style) {
   const { cell, half } = world, lane = half / 2, cars = [], peds = [];
   const n = Math.round(world.size / cell);
   for (let loop = 0; loop < 12; loop++) {
-    const w = 1 + Math.floor(rnd() * 3), hgt = 1 + Math.floor(rnd() * 3);
-    const i0 = Math.floor(rnd() * (n - w + 1)), j0 = Math.floor(rnd() * (n - hgt + 1));
-    const xa = i0 * cell, xb = (i0 + w) * cell, ya = j0 * cell, yb = (j0 + hgt) * cell;
+    // One circuit crosses both bridges; the others circulate within a district.
+    let xa, xb, ya, yb;
+    if (loop === 0) {
+      [xa, xb] = world.bridges.map(b => (b.x0 + b.x1) / 2);
+      ya = Math.floor(world.river.y0 / cell) * cell;
+      yb = Math.ceil(world.river.y1 / cell) * cell;
+    } else {
+      const w = 1 + Math.floor(rnd() * 3);
+      xa = Math.floor(rnd() * (n - w + 1)) * cell;
+      xb = xa + w * cell;
+      const south = rnd() < 0.65;
+      const first = south ? 0 : Math.ceil(world.river.y1 / cell);
+      const last = south ? Math.floor(world.river.y0 / cell) - 1 : n;
+      const height = 1 + Math.floor(rnd() * Math.min(3, last - first));
+      ya = (first + Math.floor(rnd() * (last - first - height + 1))) * cell;
+      yb = ya + height * cell;
+    }
     const corners = style.lht // always the outer lane: anticlockwise keeping right, clockwise keeping left
       ? [[xa - lane, ya - lane], [xa - lane, yb + lane], [xb + lane, yb + lane], [xb + lane, ya - lane]]
       : [[xa - lane, ya - lane], [xb + lane, ya - lane], [xb + lane, yb + lane], [xa - lane, yb + lane]];
@@ -47,8 +61,13 @@ export function makeTraffic(world, rnd, style) {
     const count = 1 + (rnd() < 0.6 ? 1 : 0);
     const cruise = 6.5 + rnd() * 4.5;
     for (let k = 0; k < count; k++) {
-      const s = (rnd() * 0.4 + k * 0.5) * path.length;
-      cars.push({ id: cars.length, path, s, v: cruise, cruise, wait: 0, braking: false, colour: style.npc[Math.floor(rnd() * style.npc.length)], len: 4 + rnd() * 0.6, wid: 1.75, ...pathAt(path, s) });
+      let s = (rnd() * 0.4 + k * 0.5) * path.length;
+      let spot = pathAt(path, s);
+      for (let tries = 0; tries < cars.length && cars.some(c => Math.hypot(c.x - spot.x, c.y - spot.y) < 12); tries++) {
+        s += 17;
+        spot = pathAt(path, s);
+      }
+      cars.push({ id: cars.length, path, s, v: cruise, cruise, wait: 0, braking: false, colour: style.npc[Math.floor(rnd() * style.npc.length)], len: 4 + rnd() * 0.6, wid: 1.75, ...spot });
     }
   }
   // people on the pavements: a stretch along one side of a block, walked there and back
@@ -59,10 +78,11 @@ export function makeTraffic(world, rnd, style) {
       peds.push({ ax: c.ax, ay: c.ay, bx: c.bx, by: c.by, t: end, dir: end ? -1 : 1, speed: 1.25 + rnd() * 0.45, coat: style.coats[Math.floor(rnd() * style.coats.length)], hat: style.hats && rnd() < 0.6, tall: 0.92 + rnd() * 0.16, phase: rnd() * TAU, x: end ? c.bx : c.ax, y: end ? c.by : c.ay, cross: c, state: 'wait', timer: rnd() * 6, rs: 1 + Math.floor(rnd() * 1e9) });
       continue;
     }
-    const i = Math.floor(rnd() * n), j = Math.floor(rnd() * n), side = Math.floor(rnd() * 4);
-    const x0 = i * cell + half + 2, x1 = (i + 1) * cell - half - 2, y0 = j * cell + half + 2, y1 = (j + 1) * cell - half - 2;
-    const a = [[x0, j * cell + walk], [(i + 1) * cell - walk, y0], [x0, (j + 1) * cell - walk], [i * cell + walk, y0]][side];
-    const b = [[x1, j * cell + walk], [(i + 1) * cell - walk, y1], [x1, (j + 1) * cell - walk], [i * cell + walk, y1]][side];
+    const road = world.roads[Math.floor(rnd() * world.roads.length)];
+    const vertical = road.x0 === road.x1, offset = rnd() < 0.5 ? walk : -walk;
+    const inset = half + 2;
+    const a = [road.x0 + (vertical ? offset : inset), road.y0 + (vertical ? inset : offset)];
+    const b = [road.x1 + (vertical ? offset : -inset), road.y1 + (vertical ? -inset : offset)];
     peds.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1], t: rnd(), dir: rnd() < 0.5 ? 1 : -1, speed: 1.1 + rnd() * 0.6, coat: style.coats[Math.floor(rnd() * style.coats.length)], hat: style.hats && rnd() < 0.6, tall: 0.92 + rnd() * 0.16, phase: rnd() * TAU, x: a[0], y: a[1] });
   }
   return { cars, peds };
@@ -110,11 +130,13 @@ const rel = (c, o) => { const dx = o.x - c.x, dy = o.y - c.y, cs = Math.cos(c.h)
 /** Moves every car and person by `dt` seconds; `player` is the player's car ({ x, y, h, v }) which the others must avoid. */
 export function stepTraffic(tr, player, dt) {
   const going = tr.peds.filter((p) => p.cross && p.state === 'go');
+  const others = [...tr.cars, { ...player, player: true }];
   for (const c of tr.cars) {
     let want = c.cruise, blocked = false;
-    const others = tr.cars.concat([{ x: player.x, y: player.y, h: player.h, v: player.v, player: true }]);
+    const nearby = [];
     for (const o of others) {
       if (o === c) continue;
+      if (!o.player && Math.abs(o.x - c.x) < 6 + c.cruise * dt && Math.abs(o.y - c.y) < 6 + c.cruise * dt) nearby.push(o);
       const { f, r } = rel(c, o);
       if (f > 0.5 && f < 7 + c.v * 0.9 && Math.abs(r) < 2.4) { want = Math.min(want, Math.max(0, (f - 5.2) * 1.1)); blocked = true; } // in my lane ahead
       else if (f > 0 && !o.player && c.id > o.id && f * f + r * r < 56) { want = 0; blocked = true; } // too close to a car that goes first
@@ -127,8 +149,16 @@ export function stepTraffic(tr, player, dt) {
     c.wait = blocked && c.v < 0.3 ? c.wait + dt : 0;
     c.v += Math.max(-7 * dt, Math.min(2.4 * dt, want - c.v));
     c.braking = want < c.v - 0.2;
-    c.s += c.v * dt;
-    Object.assign(c, pathAt(c.path, c.s));
+    const nextS = c.s + c.v * dt, pose = pathAt(c.path, nextS);
+    // A car already in the junction keeps its space even after another driver's yield timer expires.
+    if (nearby.some(o => Math.abs(o.x - pose.x) < 5 && Math.abs(o.y - pose.y) < 5
+      && overlap({ ...pose, len: c.len, wid: c.wid }, o))) {
+      c.v = 0;
+      c.braking = true;
+    } else {
+      c.s = nextS;
+      Object.assign(c, pose);
+    }
   }
   for (const p of tr.peds) {
     if (p.cross) { stepCrosser(p, tr, player, dt); continue; }

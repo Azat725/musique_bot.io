@@ -76,6 +76,21 @@ export function createRenderer(canvas, world, style) {
   function drawSky(t) {
     const bandH = hor / theme.sky.length;
     theme.sky.forEach((c, i) => { ctx.fillStyle = raining ? mix(c, theme.cloud, 0.55) : c; ctx.fillRect(0, i * bandH, W, bandH + 1); });
+    // A few broad cloud banks give the skyline a direction as the driver turns.
+    for (let i = 0; i < 15; i++) {
+      const bearing = i * 2 * Math.PI / 15 + Math.sin(i * 19) * 0.06 + t * 0.0007 - camH;
+      const angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+      if (Math.abs(angle) > FOV) continue;
+      const x = W * vx + Math.tan(angle) * focal;
+      const y = hor * (0.32 + (i % 5) * 0.1);
+      const w = W * (0.08 + (i % 3) * 0.045), h = hor * (0.025 + (i % 4) * 0.012);
+      ctx.fillStyle = mix(theme.sky[3], raining ? theme.cloud : theme.sky[5], 0.7);
+      ctx.beginPath(); ctx.moveTo(x - w, y);
+      ctx.bezierCurveTo(x - w * 0.8, y - h, x - w * 0.65, y - h, x - w * 0.5, y - h * 0.75);
+      ctx.bezierCurveTo(x - w * 0.25, y - h * 2.8, x + w * 0.18, y - h * 2.4, x + w * 0.27, y - h);
+      ctx.bezierCurveTo(x + w * 0.5, y - h * 1.4, x + w * 0.65, y - h * 0.2, x + w, y);
+      ctx.closePath(); ctx.fill();
+    }
     const starry = theme.stars * (raining ? 0.25 : 1);
     if (starry) {
       ctx.fillStyle = '#E8E4D2';
@@ -103,7 +118,64 @@ export function createRenderer(canvas, world, style) {
   }
 
   // ----- the ground: the road, the pavements, the markings -----
-  function drawGround() {
+  function groundRect(x0, y0, x1, y1, color) {
+    fillPoly([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], color);
+  }
+
+  const spans = [];
+  for (const [index, bridge] of world.bridges.entries()) {
+    const length = (bridge.y1 - bridge.y0) / 8;
+    for (let i = 0; i < 8; i++) for (const x of [bridge.x0, bridge.x1]) {
+      spans.push({ x, y: bridge.y0 + (i + 0.5) * length, length, i, iron: index === 0 });
+    }
+  }
+
+  function bridgeRail(span, d) {
+    const { x, y, length, i, iron } = span;
+    const a = y - length / 2, b = y + length / 2;
+    const beam = (a, b, za, zb, width, color) => fillPoly([
+      [x, a, za], [x, b, zb], [x, b, zb + width], [x, a, za + width],
+    ], color);
+    const metal = fog(night(iron ? '#425E60' : '#505862'), d);
+    const stone = fog(night('#A99D87'), d);
+    beam(a, b, 0, 0, 0.34, stone);
+    beam(a, b, 0.86, 0.86, 0.16, metal);
+    for (let j = 0; j < 4; j++) beam(a + j * length / 4, a + j * length / 4 + 0.14, 0.32, 0.32, 0.55, metal);
+    if (iron) {
+      // The top chord rises above the central bays. Each diagonal meets the next upright.
+      const height = i => 1.45 + 3.9 * Math.sin(Math.PI * i / 8);
+      const h0 = height(i), h1 = height(i + 1);
+      beam(a, b, h0, h1, 0.38, metal);
+      beam(a, a + 0.34, 0.32, 0.32, h0 - 0.32, metal);
+      beam(a, b, i % 2 ? h0 : 0.32, i % 2 ? 0.32 : h1, 0.28, metal);
+    } else {
+      beam(a, a + 0.75, 0.32, 0.32, 1.08, stone);
+    }
+  }
+
+  function drawWater(time, asphalt) {
+    const r = world.river;
+    if (camY < r.y0 - 380 || camY > r.y1 + 380) return;
+    const water = mix(night('#477C89'), theme.fog, 0.25);
+    groundRect(r.x0, r.y0, r.x1, r.y1, water);
+    const glint = mix(water, theme.sky[4], 0.36);
+    const drift = (time * 0.65) % 18;
+    for (let row = 0; row < 8; row++) {
+      const y = r.y0 + row * 12 + 6;
+      for (let i = -7; i <= 7; i++) {
+        const x = (Math.floor(camX / 18) + i) * 18 + drift + (row * 13 % 18);
+        if (fwd(x, y) > 0) groundRect(x, y, x + 3 + row % 4, y + 0.25, glint);
+      }
+    }
+    const quay = fog(night('#AE9E88'), Math.min(Math.abs(camY - r.y0), Math.abs(camY - r.y1)));
+    for (const y of [r.y0, r.y1]) groundRect(r.x0, y - 2, r.x1, y + 2, quay);
+    for (const b of world.bridges) {
+      groundRect(b.x0, b.y0, b.x1, b.y1, theme.pavement);
+      groundRect(b.x0 + world.walk, b.y0, b.x1 - world.walk, b.y1, asphalt);
+    }
+  }
+
+  function drawGround(time) {
     const asphalt = raining ? mix(theme.asphalt, theme.wet, 0.6) : theme.asphalt; // a wet road is lighter and bluer
     ctx.fillStyle = asphalt; ctx.fillRect(0, hor, W, H - hor);
     for (const [d, k] of [[320, 1], [220, 0.8], [150, 0.6], [100, 0.4], [60, 0.25]]) { // the far ground fades into the haze
@@ -117,6 +189,10 @@ export function createRenderer(canvas, world, style) {
       const pad = walk; // the pavement runs 3 m past the houses
       fillPoly([[b.x0 - pad, b.y0 - pad, 0], [b.x1 + pad, b.y0 - pad, 0], [b.x1 + pad, b.y1 + pad, 0], [b.x0 - pad, b.y1 + pad, 0]], fog(b.kind === 'park' ? theme.park : theme.pavement, Math.max(0, d - 40)));
     }
+    for (const c of world.closures) {
+      if (Math.abs(camY - c.y0) < 400) groundRect(c.x0, c.y0, c.x1, c.y1, theme.pavement);
+    }
+    drawWater(time, asphalt);
     // the middle line and the crossings, only near the car
     const near = 170;
     for (let line = 0; line <= world.size / cell; line++) {
@@ -127,6 +203,7 @@ export function createRenderer(canvas, world, style) {
         const along = vertical ? camY : camX;
         for (let p = Math.floor((along - near) / 9) * 9; p < along + near; p += 9) {
           if (p < -half || p > world.size + half) continue;
+          if (vertical && !world.onRoad(at, p + 1.6)) continue;
           const mod = ((p % cell) + cell) % cell;
           if (mod < half + 4 || mod > cell - half - 4) continue;
           const d = off + Math.abs(p - along);
@@ -134,12 +211,13 @@ export function createRenderer(canvas, world, style) {
         }
       }
     }
-    for (let i = 0; i <= world.size / cell; i++) for (let j = 0; j <= world.size / cell; j++) {
-      const x = i * cell, y = j * cell, d = dist(x, y);
-      if (d > 110 || fwd(x, y) < -30) continue;
-      for (let k = -2; k < 3; k++) for (const [ax, ay, bx, by] of [[1, 0, 0, 1], [-1, 0, 0, 1], [0, 1, 1, 0], [0, -1, 1, 0]]) { // zebra stripes on the four arms
-        const px = x + ax * (half + 1.6) + bx * k * 2.2, py = y + ay * (half + 1.6) + by * k * 2.2;
-        const w = ax ? 1.2 : 0.55, l = ax ? 0.55 : 1.2;
+    for (const crossing of world.crossings) {
+      const { x, y } = crossing, d = dist(x, y);
+      if (d > 110 || fwd(x, y) < -10) continue;
+      const alongX = crossing.ay === crossing.by;
+      for (let k = -2; k < 3; k++) {
+        const px = alongX ? x + k * 2.2 : x, py = alongX ? y : y + k * 2.2;
+        const w = alongX ? 0.55 : 1.2, l = alongX ? 1.2 : 0.55;
         fillPoly([[px - w, py - l, 0.01], [px + w, py - l, 0.01], [px + w, py + l, 0.01], [px - w, py + l, 0.01]], fog(theme.zebra, d));
       }
     }
@@ -160,18 +238,28 @@ export function createRenderer(canvas, world, style) {
     // the part of the wall in front of the near plane, as a share u of its length
     let u0 = 0, u1 = 1;
     if (fa < NEAR) u0 = (NEAR - fa) / (fb - fa); else if (fb < NEAR) u1 = (fa - NEAR) / (fa - fb);
+    // Clip the facade to the two edges of the windscreen before drawing its windows.
+    for (const edge of [0, W]) {
+      const bound = (edge - W * vx - jitterX) / focal;
+      const sign = edge === 0 ? 1 : -1;
+      const a = sign * (ra - fa * bound), b = sign * (rb - fb * bound);
+      if (a < 0 && b < 0) return;
+      if (a < 0) u0 = Math.max(u0, a / (a - b));
+      if (b < 0) u1 = Math.min(u1, a / (a - b));
+    }
+    if (u0 >= u1) return;
     const L = Math.hypot(bx - ax, by - ay), tone = mix(night(style.walls[b.tone] || style.walls[0], 0.74), '#0B0C10', SIDE_SHADE[index] * (1 - theme.dim * 0.35));
     const r = (u) => ra + (rb - ra) * u, f = (u) => fa + (fb - fa) * u;
     const quad = (ua, ub, z0, z1) => { ctx.moveTo(sx(r(ua), f(ua)), sy(z0, f(ua))); ctx.lineTo(sx(r(ub), f(ub)), sy(z0, f(ub))); ctx.lineTo(sx(r(ub), f(ub)), sy(z1, f(ub))); ctx.lineTo(sx(r(ua), f(ua)), sy(z1, f(ua))); ctx.closePath(); };
     ctx.fillStyle = fog(tone, d); ctx.beginPath(); quad(u0, u1, 0, b.h); ctx.fill();
     ctx.fillStyle = fog(mix(tone, '#0B0C10', 0.32), d); ctx.beginPath(); quad(u0, u1, b.h - 0.7, b.h); quad(u0, u1, 0, 0.55); ctx.fill(); // the cornice and the plinth
     const wide = Math.abs(sx(r(u1), f(u1)) - sx(r(u0), f(u0)));
-    if (wide < 10 || d > 150) return;
+    if (wide < 10 || d > 225) return;
     const cols = Math.max(1, Math.floor(L / style.col)), floors = Math.max(1, Math.floor(b.h / style.floor));
     const lit = [], dark = [], shop = [];
     for (let c = 0; c < cols; c++) {
-      const ua = (c + 0.22) / cols, ub = (c + 0.78) / cols;
-      if (ua < u0 || ub > u1) continue;
+      const ua = Math.max(u0, (c + 0.22) / cols), ub = Math.min(u1, (c + 0.78) / cols);
+      if (ua >= ub) continue;
       for (let row = 0; row < floors; row++) {
         const z0 = row === 0 ? 0.5 : row * style.floor + 0.9, z1 = row === 0 ? 2.7 : z0 + 1.45;
         if (z1 > b.h - 0.3) continue;
@@ -186,7 +274,17 @@ export function createRenderer(canvas, world, style) {
       for (const q of list) quad(q[0], q[1], q[2], q[3]);
       ctx.fill();
     }
-    if (b.cinema && L > 14 && u0 < 0.1 && u1 > 0.9) { // a big lit marquee with the word over the door
+    if (!b.cinema && d < 85 && wide > 70) {
+      // Cloth valances above the shop windows.
+      const awning = fog(night(style.walls[(b.tone + 2) % style.walls.length], 0.42), d);
+      ctx.fillStyle = awning; ctx.beginPath();
+      for (let c = 0; c < cols; c += 3) {
+        const lo = Math.max(u0, (c + 0.12) / cols), hi = Math.min(u1, (c + 1.9) / cols);
+        if (hi > lo) quad(lo, hi, 2.6, 3.2);
+      }
+      ctx.fill();
+    }
+    if (b.cinema && L > 14 && fa >= NEAR && fb >= NEAR) { // a big lit marquee with the word over the door
       ctx.fillStyle = fog('#FFE27A', d * 0.5); ctx.beginPath(); quad(0.08, 0.92, 4.4, 6.6); ctx.fill();
       ctx.fillStyle = fog('#E0554A', d * 0.5); ctx.beginPath(); quad(0.45, 0.55, 6.6, Math.min(b.h, 11)); ctx.fill();
       const x0 = sx(r(0.08), f(0.08)), x1 = sx(r(0.92), f(0.92)), yTop = sy(6.6, f(0.5)), yBot = sy(4.4, f(0.5));
@@ -370,7 +468,7 @@ export function createRenderer(canvas, world, style) {
     jitterX = shake ? (Math.random() - 0.5) * shake : 0;
     visWanted = (lights ? theme.vis[1] : theme.vis[0]) * (raining ? 0.75 : 1); vis += (visWanted - vis) * 0.08;
     drawSky(time);
-    drawGround();
+    drawGround(time);
     if (lights) drawBeams(car);
     const items = [];
     for (const b of world.buildings) {
@@ -385,11 +483,15 @@ export function createRenderer(canvas, world, style) {
     for (const t of world.trees) { const d = dist(t.x, t.y); if (d < 120 && fwd(t.x, t.y) > 0) items.push({ k: 3, o: t, d }); }
     for (const c of traffic.cars) { const d = dist(c.x, c.y); if (d < 200 && fwd(c.x, c.y) > -6) items.push({ k: 4, o: c, d }); }
     for (const p of traffic.peds) { const d = dist(p.x, p.y); if (d < 70 && fwd(p.x, p.y) > 0) items.push({ k: 5, o: p, d }); }
+    for (const s of spans) {
+      const d = dist(s.x, s.y);
+      if (d < 320 && fwd(s.x, s.y) > -s.length) items.push({ k: 7, o: s, d });
+    }
     if (beacon) items.push({ k: 6, o: beacon, d: dist(beacon.x, beacon.y) });
     items.sort((a, b) => b.d - a.d);
     for (const it of items) {
       if (it.k === 0) building(it.o, it.d); else if (it.k === 1) lamp(it.o, it.d); else if (it.k === 2) trafficLight(it.o, it.d);
-      else if (it.k === 3) tree(it.o, it.d); else if (it.k === 4) vehicle(it.o, it.d); else if (it.k === 6) beaconAt(it.o, it.d); else person(it.o, it.d);
+      else if (it.k === 3) tree(it.o, it.d); else if (it.k === 4) vehicle(it.o, it.d); else if (it.k === 6) beaconAt(it.o, it.d); else if (it.k === 7) bridgeRail(it.o, it.d); else person(it.o, it.d);
     }
     if (raining) drawRain(time);
   }

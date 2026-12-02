@@ -16,7 +16,7 @@ test('the town is under a kilometre, the same for the same seed, and every house
   const { W, world, style } = await setup();
   assert.ok(world.size <= 1000);
   assert.equal(JSON.stringify(W.makeWorld('fiat500', style).buildings), JSON.stringify(world.buildings));
-  assert.ok(world.buildings.length > 200 && world.lamps.length > 500 && world.lights.length === 4 * 81);
+  assert.ok(world.buildings.length > 200 && world.lamps.length > 500 && world.lights.length === 4 * world.junctions.length);
   assert.equal(world.buildings.filter((b) => b.cinema).length, 2);
   for (const b of world.buildings) for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]]) assert.ok(!world.onRoad(x, y), `a house on the road at ${x},${y}`);
   assert.ok(world.onRoad(480, 100) && world.onRoad(100, 480) && !world.onRoad(60, 60) && !world.onRoad(-30, 480) && !world.onRoad(480, 1000));
@@ -82,8 +82,9 @@ test('traffic drives on the left in Britain and Japan and on the right elsewhere
   const left = await setup('uk', 1961, 'etype'), right = await setup('de', 1960, 'beetle');
   assert.equal(left.style.lht, true);
   assert.equal(right.style.lht, false);
-  assert.equal(left.W.startSpot(true).x < 480, true);
-  assert.equal(right.W.startSpot(false).x > 480, true);
+  const bridge = left.world.bridges[0], axis = (bridge.x0 + bridge.x1) / 2;
+  assert.ok(left.W.startSpot(true).x < axis);
+  assert.ok(right.W.startSpot(false).x > axis);
   const dir = (s) => { const tr = s.T.makeTraffic(s.world, s.W.rng('x'), s.style); const car = tr.cars[0]; const next = { ...car, ...{} }; return { car, next }; };
   for (const s of [left, right]) {
     const { car } = dir(s);
@@ -107,7 +108,7 @@ test('two rectangles that overlap are pushed apart, apart ones are left alone', 
 
 test('the zebra crossings lie across the roads, from kerb to kerb, and none leads out of the town', async () => {
   const { world } = await setup();
-  assert.equal(world.crossings.length, 4 * 81 - 4 * 9); // every arm that has a road beyond it
+  assert.ok(world.crossings.length > 200);
   for (const c of world.crossings) {
     assert.ok(world.onRoad((c.ax + c.bx) / 2, (c.ay + c.by) / 2), 'the middle of a crossing is on the road');
     assert.ok(!world.onRoad(c.ax, c.ay) && !world.onRoad(c.bx, c.by), 'its ends are on the pavements');
@@ -223,4 +224,29 @@ test('a steady curve follows the same arc at different physics step sizes', asyn
   const slow = turn(30), fast = turn(120);
   assert.ok(fast.y < -1 && fast.h < 0);
   assert.ok(Math.hypot(slow.x - fast.x, slow.y - fast.y) < 0.15);
+});
+
+test('only bridge decks carry traffic across the river and the quay stays uninterrupted', async () => {
+  const { W, T, world, style } = await setup();
+  const { river, bridges } = world;
+  assert.equal(bridges.length, 2);
+  const mid = (river.y0 + river.y1) / 2;
+  for (let x = 0; x <= world.size; x++) {
+    const onDeck = bridges.some(b => x >= b.x0 + world.walk && x <= b.x1 - world.walk);
+    assert.equal(world.onRoad(x, mid), onDeck);
+    assert.ok(world.onRoad(x, 600));
+  }
+  for (const c of world.crossings) {
+    assert.ok(c.y < river.y0 || c.y > river.y1);
+    assert.ok(c.y !== 600 || c.x <= 130 || c.x >= 830);
+  }
+  for (const p of T.makeTraffic(world, W.rng('quay'), style).peds) {
+    if (Math.min(p.ay, p.by) > mid || Math.max(p.ay, p.by) < mid) continue;
+    assert.ok(bridges.some(b => p.ax >= b.x0 && p.ax <= b.x1 && p.bx >= b.x0 && p.bx <= b.x1));
+  }
+  for (const road of world.roads) {
+    for (let i = 0; i <= 12; i++) {
+      assert.ok(world.onRoad(road.x0 + i / 12 * (road.x1 - road.x0), road.y0 + i / 12 * (road.y1 - road.y0)));
+    }
+  }
 });

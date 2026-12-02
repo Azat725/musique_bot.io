@@ -18,13 +18,22 @@ export function rng(seed) {
   return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-/** Is this spot on a road (the only place a car may be)? Roads are bands around the lines i × CELL, only inside the map. */
+const river = { x0: -CELL, y0: 5 * CELL + HALF + WALK, x1: SIZE + CELL, y1: 6 * CELL - HALF - WALK };
+const bridgeLines = [1, 7];
+const bridges = bridgeLines.map(i => ({
+  x0: i * CELL - HALF - WALK, x1: i * CELL + HALF + WALK, y0: river.y0, y1: river.y1,
+}));
+
+function verticalStreet(i, j) {
+  if (j === 5) return bridgeLines.includes(i);
+  return j !== 4 || i <= 1 || i >= 7;
+}
+
 export function onRoad(x, y) {
-  const ix = Math.round(x / CELL), iy = Math.round(y / CELL);
-  const inX = x >= -HALF && x <= SIZE + HALF, inY = y >= -HALF && y <= SIZE + HALF;
-  const onVertical = ix >= 0 && ix <= N && Math.abs(x - ix * CELL) <= HALF && inY;
-  const onHorizontal = iy >= 0 && iy <= N && Math.abs(y - iy * CELL) <= HALF && inX;
-  return onVertical || onHorizontal;
+  if (x < -HALF || x > SIZE + HALF || y < -HALF || y > SIZE + HALF) return false;
+  if (Math.abs(y - Math.round(y / CELL) * CELL) <= HALF) return true;
+  const i = Math.round(x / CELL);
+  return Math.abs(x - i * CELL) <= HALF && verticalStreet(i, Math.floor(y / CELL));
 }
 
 /**
@@ -34,12 +43,24 @@ export function onRoad(x, y) {
 export function makeWorld(seed, style) {
   const rnd = rng(seed);
   const buildings = [], blocks = [], lamps = [], lights = [], trees = [], crossings = [];
-  const cinemas = new Set();
-  while (cinemas.size < 2) cinemas.add(`${1 + Math.floor(rnd() * (N - 2))},${1 + Math.floor(rnd() * (N - 2))}`);
-  const park = `${N / 2 - 1},${N / 2}`;
-  cinemas.delete(park);
+  const roads = [], closures = [], junctions = [];
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+    const x = i * CELL, y = j * CELL;
+    if (i < N) roads.push({ x0: x, y0: y, x1: x + CELL, y1: y });
+    if (j < N) {
+      if (verticalStreet(i, j)) roads.push({ x0: x, y0: y, x1: x, y1: y + CELL });
+      else closures.push({ x0: x - HALF, y0: y + HALF, x1: x + HALF, y1: y + CELL - HALF });
+    }
+    if ((j > 0 && verticalStreet(i, j - 1)) || (j < N && verticalStreet(i, j))) junctions.push({ x, y });
+  }
+  const cinemas = new Set(), park = `${N / 2 - 1},${N / 2}`;
+  while (cinemas.size < 2) {
+    const i = 1 + Math.floor(rnd() * (N - 2)), j = 1 + Math.floor(rnd() * (N - 2));
+    if (j !== 5 && `${i},${j}` !== park) cinemas.add(`${i},${j}`);
+  }
   let id = 0;
   for (let i = -1; i <= N; i++) for (let j = -1; j <= N; j++) {
+    if (j === 5) continue; // the river occupies this entire row, including the outer ring
     const x0 = i * CELL + HALF + WALK, x1 = (i + 1) * CELL - HALF - WALK, y0 = j * CELL + HALF + WALK, y1 = (j + 1) * CELL - HALF - WALK;
     const real = i >= 0 && i < N && j >= 0 && j < N, key = `${i},${j}`;
     const kind = !real ? 'ring' : key === park ? 'park' : cinemas.has(key) ? 'cinema' : 'town';
@@ -69,22 +90,25 @@ export function makeWorld(seed, style) {
     if (near) continue;
     for (const side of [-1, 1]) {
       const off = line * CELL + side * (HALF + 1.2);
-      lamps.push({ x: off, y: at, arm: -side, axis: 'v' }, { x: at, y: off, arm: -side, axis: 'h' });
+      if (verticalStreet(line, Math.floor(at / CELL))) lamps.push({ x: off, y: at, arm: -side, axis: 'v' });
+      lamps.push({ x: at, y: off, arm: -side, axis: 'h' });
       if (rnd() < 0.3) { const o = line * CELL + side * (HALF + 1.5); trees.push({ x: o, y: at + 15, s: 0.7 + rnd() * 0.4 }, { x: at + 15, y: o, s: 0.7 + rnd() * 0.4 }); }
     }
   }
   // traffic lights at every crossing: the green lamp is the only one lit
-  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) for (const sx of [-1, 1]) for (const sy of [-1, 1]) lights.push({ x: i * CELL + sx * (HALF + 1.4), y: j * CELL + sy * (HALF + 1.4) });
+  for (const { x, y } of junctions) for (const sx of [-1, 1]) for (const sy of [-1, 1]) lights.push({ x: x + sx * (HALF + 1.4), y: y + sy * (HALF + 1.4) });
   // a zebra crossing on each arm of a crossing that has a road beyond it: across the road, from kerb to kerb (where the stripes are drawn)
   for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     if (i + ax < 0 || i + ax > N || j + ay < 0 || j + ay > N) continue;
+    if (!verticalStreet(i, j) && !verticalStreet(i, j - 1)) continue;
+    if (ay && !verticalStreet(i, ay > 0 ? j : j - 1)) continue;
     const x = i * CELL + ax * (HALF + 1.6), y = j * CELL + ay * (HALF + 1.6), ex = Math.abs(ay) * (HALF + 1.2), ey = Math.abs(ax) * (HALF + 1.2);
     crossings.push({ x, y, ax: x - ex, ay: y - ey, bx: x + ex, by: y + ey });
   }
-  return { size: SIZE, cell: CELL, half: HALF, walk: WALK, buildings, blocks, lamps, lights, crossings, trees: trees.filter((t) => !onRoad(t.x, t.y)), onRoad };
+  return { river, bridges, roads, closures, junctions, size: SIZE, cell: CELL, half: HALF, walk: WALK, buildings, blocks, lamps, lights, crossings, trees: trees.filter(t => !onRoad(t.x, t.y) && !(t.y >= river.y0 && t.y <= river.y1)), onRoad };
 }
 
-/** Where a game starts: on a road in the middle of the town, in the right lane (the left one in Britain and Japan). */
+/** Start on the south approach to the iron bridge, in the lane used by local traffic. */
 export function startSpot(lht) {
-  return { x: 4 * CELL + (lht ? -3 : 3), y: 2 * CELL + 40, h: Math.PI / 2 };
+  return { x: bridgeLines[0] * CELL + (lht ? -3 : 3), y: river.y0 - 45, h: Math.PI / 2 };
 }

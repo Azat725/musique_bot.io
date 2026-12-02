@@ -32,13 +32,34 @@ export function endRun(run, rec) {
 
 /** A race: `count` checkpoints at crossings a few blocks from one another, the same for the same random generator. */
 export function makeCourse(world, rnd, from, count = 6) {
-  const n = Math.round(world.size / world.cell), points = [];
-  let at = [Math.round(from.x / world.cell), Math.round(from.y / world.cell)];
+  const points = [];
+  const node = (x, y) => Math.round(y / world.cell) * (1 + world.size / world.cell) + Math.round(x / world.cell);
+  const links = new Map();
+  for (const { x0, y0, x1, y1 } of world.roads) {
+    const a = node(x0, y0), b = node(x1, y1);
+    if (!links.has(a)) links.set(a, []);
+    if (!links.has(b)) links.set(b, []);
+    links.get(a).push(b);
+    links.get(b).push(a);
+  }
+  let at = node(from.x, from.y);
   while (points.length < count) {
-    const i = Math.floor(rnd() * (n + 1)), j = Math.floor(rnd() * (n + 1)), d = Math.abs(i - at[0]) + Math.abs(j - at[1]);
-    if (d < 2 || d > 5) continue;
-    points.push({ x: i * world.cell, y: j * world.cell });
-    at = [i, j];
+    const seen = new Set([at]), candidates = new Set();
+    let frontier = [at];
+    for (let distance = 1; distance <= 5; distance++) {
+      const next = [];
+      for (const id of frontier) for (const adjacent of links.get(id)) {
+        if (seen.has(adjacent)) continue;
+        seen.add(adjacent);
+        next.push(adjacent);
+        if (distance >= 2) candidates.add(adjacent);
+      }
+      frontier = next;
+    }
+    const reachable = world.junctions.filter(p => candidates.has(node(p.x, p.y)));
+    const point = reachable[Math.floor(rnd() * reachable.length)];
+    points.push({ ...point });
+    at = node(point.x, point.y);
   }
   return { points, next: 0, time: 0, touches: 0, started: false, done: false };
 }
