@@ -12,7 +12,7 @@ def fresh():
     for cell in metrics._ring:
         cell[:] = [-1, 0, 0, 0, 0]
     for cell in metrics._playback:
-        cell[:] = [-1, 0, 0, 0]
+        cell[:] = [-1] + [0] * len(metrics._OUTCOMES)
     metrics._seen.clear()
     metrics._errors.clear()
 
@@ -37,7 +37,7 @@ class Counters(unittest.TestCase):
         metrics.playback("failed", 0)
         metrics.playback("fallback", 3599)
         metrics.playback("cache", 3600)
-        self.assertEqual(metrics.snapshot(3600)["playback"], {"failed": 0, "fallback": 1, "cache": 1})
+        self.assertEqual(metrics.snapshot(3600)["playback"], {"failed": 0, "fallback": 1, "cache": 1, "youtube": 0, "external": 0, "requested": 0, "missed": 0})
 
     def test_online_counts_the_recent_and_is_bounded(self):
         for i in range(metrics.ONLINE_MAX + 50):
@@ -67,7 +67,19 @@ class DownloadOutcomes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await music._fetch("abcdefghijk"), Path("track.mp3"))
             with self.assertRaises(LookupError):
                 await music._fetch("abcdefghijk")
-        self.assertEqual(metrics.snapshot()["playback"], {"cache": 0, "fallback": 1, "failed": 1})
+        self.assertEqual(metrics.snapshot()["playback"], {"cache": 0, "fallback": 1, "failed": 1, "youtube": 0, "external": 0, "requested": 0, "missed": 0})
+
+    async def test_only_user_downloads_count_for_alerts(self):
+        from server import music
+
+        fresh()
+        with patch.object(music, "_cached_file", return_value=None), \
+                patch.object(music, "_fetch_audio", side_effect=LookupError()):
+            for priority in (music.PLAY, music.NEXT, music.BG):
+                with self.assertRaises(LookupError):
+                    await music.ensure_file("abcdefghijk", priority)
+        counts = metrics.snapshot()["audio_ten"]
+        self.assertEqual((counts["missed"], counts["failed"]), (1, 3))
 
 
 class AlarmRules(unittest.TestCase):
@@ -97,19 +109,48 @@ class AlarmRules(unittest.TestCase):
             metrics.hit(500)
         snap = metrics.snapshot()
         bad = {k for k, v in metrics.alarm_conditions(snap, state).items() if v[0]}
-        self.assertEqual(bad, {"youtube", "queue", "disk", "errors", "backup"})
+        self.assertEqual(bad, {"queue", "disk", "errors", "backup"})
         healthy = {**state, "waiting": 0, "yt_pause": 0, "disk_free": 10 * gb, "backup_age": 3600}
         fresh()
         self.assertFalse(any(v[0] for v in metrics.alarm_conditions(metrics.snapshot(), healthy).values()))
-        alarms = metrics.Alarms()
-        alarms.check(metrics.alarm_conditions(metrics.snapshot(), state), 0)
-        probing = {**healthy, "yt_probe": True}
-        self.assertNotIn("✅ youtube: ok", alarms.check(metrics.alarm_conditions(metrics.snapshot(), probing), 301))
-        self.assertIn("✅ youtube: ok", alarms.check(metrics.alarm_conditions(metrics.snapshot(), healthy), 310))
+        metrics.error("service failed: <urlopen error> & <bad tag>")
+        metrics.playback("youtube")
         for lang in ("ru", "en"):
             text = metrics.status_text(lang, metrics.snapshot(), state)
             self.assertIn("YouTube", text)
             self.assertNotIn("{", text)
+            self.assertIn("&lt;urlopen error&gt; &amp; &lt;bad tag&gt;", text)
+            self.assertIn("0 / 1 / 0 / 0 / 0", text)
+
+    def test_audio_incidents_ignore_prefetch_blips_and_repeats(self):
+        fresh()
+        state = {"waiting": 0, "yt_pause": 300, "disk_free": 100, "disk_total": 100, "backup_age": 0}
+        alarms = metrics.Alarms()
+
+        def check(now):
+            return alarms.check(metrics.alarm_conditions(metrics.snapshot(now), state), now)
+
+        for _ in range(30):
+            metrics.playback("failed", 0)
+        self.assertEqual(check(0), [])
+        for _ in range(5):
+            metrics.playback("missed", 0)
+        for _ in range(16):
+            metrics.playback("requested", 0)
+        self.assertEqual(check(60), [])
+        metrics.playback("missed", 61)
+        self.assertEqual(check(61), [])
+        self.assertIn("YouTube", check(181)[0])
+        for _ in range(6):
+            metrics.playback("missed", 4000)
+        self.assertEqual(check(4000), [])
+        state.update(yt_pause=0, yt_probe=True)
+        self.assertEqual(check(4600), [])
+        self.assertEqual(check(4900), [])  # silence alone is not a recovery
+        metrics.playback("requested", 5000)
+        self.assertEqual(check(5000), [])
+        self.assertEqual(check(5300), ["✅ audio: ok"])
+        self.assertEqual(check(5400), [])
 
 
 if __name__ == "__main__":

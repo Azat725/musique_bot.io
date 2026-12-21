@@ -177,7 +177,7 @@ def status() -> dict:
     """For the owner's /status: the downloads' line and whether YouTube is refusing us now."""
     return {"slots": DOWNLOADS - downloads.free, "slots_total": DOWNLOADS, "waiting": downloads.waiting,
             "yt_pause": max(0.0, _yt_blocked_until - time.time()), "yt_probe": bool(_yt_blocked_until and time.time() >= _yt_blocked_until),
-            "files": len(_files)}
+            "files": len(_files), "yt_version": yt_dlp.version.__version__}
 
 
 def cache_bytes() -> int:
@@ -1048,7 +1048,14 @@ class _Download:
     async def _run(self) -> Path:
         async with downloads.take(self.ticket, self.drop):
             self.started = True
-            path = await _fetch(self.vid)
+            try:
+                path = await _fetch(self.vid)
+            except Exception:
+                if self.ticket.priority == PLAY:
+                    metrics.playback("missed")
+                raise
+            if self.ticket.priority == PLAY:
+                metrics.playback("requested")
             _prune_soon()
             return path
 
@@ -1119,7 +1126,9 @@ async def _fetch_audio(vid: str) -> Path:
     if path:
         return path
     if sources.is_external(vid):
-        return _keep(vid, await sources.download(vid, config.CACHE_DIR))
+        result = await sources.download(vid, config.CACHE_DIR)
+        metrics.playback("external")
+        return _keep(vid, result)
     global _yt_blocked_until, _yt_backoff, _yt_probing
     if time.time() >= _yt_blocked_until and not _yt_probing:
         probe = bool(_yt_blocked_until)
@@ -1136,6 +1145,7 @@ async def _fetch_audio(vid: str) -> Path:
         else:
             if probe:
                 _yt_blocked_until = _yt_backoff = 0
+            metrics.playback("youtube")
             return _keep(vid, result)
         finally:
             if probe:

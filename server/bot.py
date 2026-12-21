@@ -343,7 +343,9 @@ async def watch_health() -> None:
     await asyncio.sleep(120)  # let the server settle after a start
     while True:
         try:
-            for text in alarms.check(metrics.alarm_conditions(metrics.snapshot(), await _health_state()), time.time()):
+            messages = alarms.check(metrics.alarm_conditions(metrics.snapshot(), await _health_state()), time.time())
+            if messages:
+                text = "\n".join(messages)
                 log.warning("alarm: %s", text)
                 if config.ADMIN_ID:
                     await _bot.send_message(config.ADMIN_ID, text)
