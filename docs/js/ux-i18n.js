@@ -1,7 +1,9 @@
+import { PODCASTS } from './podcast-i18n.js';
 /** The newer texts: the radio, the one-page settings, the busy server, the intro and "About". Merged last into
  *  i18n.js, so a key here wins over an older one of the same name. */
 export const UX = {
   ru: {
+    ...PODCASTS.ru,
     upload_mp3: 'Загрузить свой MP3', upload_busy: 'Загружаем файл…', upload_done: 'В избранном: {title}', upload_large: 'Можно загрузить до 20 МиБ.', upload_invalid: 'Выберите исправный MP3-файл.', upload_wait: 'Попробуйте загрузить файл позже.', upload_failed: 'Загрузка не удалась. Попробуйте ещё раз.',
     artist_catalog_unavailable: 'Полный каталог исполнителя пока недоступен.', artist_known_tracks: 'Доступные треки',
     artist_liked_tracks: 'Ваши любимые треки исполнителя', artist_liked_empty: 'У вас пока нет любимых треков этого исполнителя',
@@ -116,6 +118,7 @@ export const UX = {
     about_credits: 'Звуки магнитофона — записи Joseph Sardin, BigSoundBank (CC0). Записи фонографа — Internet Archive, общественное достояние. Приёмники и машины нарисованы по мотивам, это не копии.',
   },
   en: {
+    ...PODCASTS.en,
     upload_mp3: 'Upload your MP3', upload_busy: 'Uploading file…', upload_done: 'Added to favourites: {title}', upload_large: 'Choose a file up to 20 MiB.', upload_invalid: 'Choose a valid MP3 file.', upload_wait: 'Please try uploading later.', upload_failed: 'Upload failed. Please try again.',
     artist_catalog_unavailable: 'The full artist catalog is currently unavailable.', artist_known_tracks: 'Available tracks',
     artist_liked_tracks: 'Your liked songs by this artist', artist_liked_empty: 'You haven’t liked any songs by this artist yet',
