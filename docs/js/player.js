@@ -489,10 +489,15 @@ class Player extends EventTarget {
     this.loading = true;
     this.audio.preload = 'auto';
     this.fx = fx;
+    // IndexedDB and blob URLs can arrive after the listener has paused or scrubbed.
+    const pending = this._resume = { time: 0, play: true };
     const source = ready && this._fade ? Promise.resolve(null) : this._audioUrl(tr.id, fx);
     source.then((url) => {
-      if (seq !== this._seq) return; // the user already moved on
+      if (seq !== this._seq || pending !== this._resume) return;
+      this._resume = null;
       if (url) this.audio.src = url;
+      if (pending.time) this.audio.currentTime = pending.time / this.rate;
+      if (!pending.play) { this.loading = false; this._state(); return; }
       this.audio.play().catch((err) => {
         if (seq !== this._seq) return;
         this.finishCrossfade();

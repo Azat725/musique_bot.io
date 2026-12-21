@@ -115,6 +115,21 @@ test('manual skips, seeking and rapid changes leave only the selected song audib
   assert.equal(player.audio.volume, 1);
 });
 
+test('pause and seek still apply while the next song URL is pending', async () => {
+  const { player, history } = await start({ crossfade: 4 });
+  let resolve;
+  player._audioUrl = () => new Promise(done => { resolve = done; });
+  player.next();
+  player.seek(22);
+  player.toggle();
+  resolve('b');
+  await flush();
+  assert.equal(player.audio.src, 'b');
+  assert.equal(player.time, 22);
+  assert.ok(player.audio.paused && player.spare.paused);
+  assert.deepEqual(history, ['a']);
+});
+
 test('radio, cylinders, repeat-one, sleep and zero seconds keep ordinary endings', async () => {
   for (const patch of [{ playerMode: 'radio-car' }, { playerMode: 'phonograph' }, { crossfade: 0 }, { repeat: 'one' }, { stopAfter: true }]) {
     const { player } = await start({ crossfade: 4, ...patch });
