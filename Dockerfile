@@ -5,7 +5,7 @@ COPY --from=javascript /usr/local/bin/node /usr/local/bin/node
 # ffmpeg: re-encoding and HLS remux; nodejs: solves YouTube's JS challenges for yt-dlp
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg libstdc++6 ca-certificates \
-    && node -e "if (process.versions.node.split('.')[0] !== '24') process.exit(1)"
+    && node -e "if (process.versions.node.split('.')[0] !== '24') process.exit(1)" \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
