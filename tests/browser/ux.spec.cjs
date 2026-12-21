@@ -566,3 +566,16 @@ test('uploading an MP3 retries after an invalid file and adds the track to favou
   await page.locator('[data-go="likes"]').click();
   await expect(page.locator('.track').first()).toContainText('My recording');
 });
+
+test('lists scroll independently and restore their position across tabs', async ({page}) => {
+  await boot(page);
+  await settings(page);
+  const main = page.locator('#main');
+  await main.evaluate(el => el.scrollTop = 350);
+  await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(350);
+  await page.locator('[data-tab="home"]').click();
+  await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(0);
+  await settings(page);
+  await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(350);
+  expect(await page.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight && scrollY === 0)).toBe(true);
+});

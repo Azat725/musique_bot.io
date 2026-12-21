@@ -80,7 +80,7 @@ function applyTheme() {
 const navApi = {
   push(name, params = {}, { reuse = false } = {}) {
     const stack = stacks[tab];
-    stack[stack.length - 1].scroll = window.scrollY;
+    stack[stack.length - 1].scroll = main.scrollTop;
     stack.push({ name, params });
     if (!reuse) webPush('view');
     show('forward');
@@ -201,7 +201,7 @@ async function show(dir = null) {
     const generation = entry.generation = (entry.generation || 0) + 1;
     const skeleton = h(`<div class="view">${loader()}</div>`);
     transition(skeleton, dir);
-    window.scrollTo(0, 0);
+    main.scrollTo(0, 0);
     try {
       const rendered = await VIEWS[entry.name].render(entry.params, navApi);
       if (!stack.includes(entry) || entry.generation !== generation) { rendered.dispose?.(); return; }
@@ -225,17 +225,17 @@ async function show(dir = null) {
     transition(entry.el, dir);
   }
   markPlaying(main);
-  window.scrollTo(0, entry.scroll || 0);
+  main.scrollTo(0, entry.scroll || 0);
 }
 
 function switchTab(next) {
   if (next === tab) {
     // tapping the active tab returns to its root
     if (stacks[tab].length > 1) { stacks[tab].splice(1).forEach((e) => e.el?.dispose?.()); webForget(); show('back'); }
-    else window.scrollTo({ top: 0, behavior: 'smooth' });
+    else main.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
-  stacks[tab][stacks[tab].length - 1].scroll = window.scrollY;
+  stacks[tab][stacks[tab].length - 1].scroll = main.scrollTop;
   webForget();
   tab = next;
   haptic('select');
@@ -439,7 +439,7 @@ onSettings(() => {
   renderNav(true);
   // re-render views in the new language (or with the new pictures), keeping navigation and the place on the screen
   const entry = stacks[tab][stacks[tab].length - 1];
-  entry.scroll = window.scrollY;
+  entry.scroll = main.scrollTop;
   Object.values(stacks).forEach((stack) => stack.forEach((e) => { e.generation=(e.generation||0)+1; e.el?.dispose?.(); e.el = null; }));
   show();
 });

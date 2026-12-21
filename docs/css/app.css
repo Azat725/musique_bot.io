@@ -1,16 +1,16 @@
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; overflow-x: hidden; overflow-x: clip; }
+html { -webkit-text-size-adjust: 100%; overflow: hidden; overscroll-behavior: none; }
 
 body {
   margin: 0;
-  min-height: var(--tg-viewport-stable-height, 100vh); /* 100vh is wrong inside the iOS Mini App sheet */
+  position: fixed; inset: 0; overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font: 400 15px/1.4 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -22,6 +22,8 @@ img { display: block; }
 .ic .fill { fill: currentColor; stroke: none; }
 
 #main {
+  height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain;
+  scroll-padding-bottom: calc(var(--nav-h) + var(--mini-h) + var(--safe-b) + var(--s4));
   padding-bottom: calc(var(--nav-h) + var(--safe-b) + 24px);
 }
 body.has-mini #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var(--safe-b) + 24px); }
@@ -544,7 +546,7 @@ body.player-open .mini { opacity: 0; pointer-events: none; }
 .shared__note { margin: 0 0 var(--s3); color: var(--text-2); }
 .alarm__says { margin: 0 0 var(--s3); color: var(--text-2); }
 .sheet__scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity .36s var(--ease-io); }
-.sheet__panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: 80vh; overflow-y: auto; background: var(--bg); border-radius: var(--r-lg) var(--r-lg) 0 0;
+.sheet__panel { overscroll-behavior-y: contain; position: absolute; left: 0; right: 0; bottom: 0; max-height: 80vh; overflow-y: auto; background: var(--bg); border-radius: var(--r-lg) var(--r-lg) 0 0;
   padding: var(--s2) var(--gutter) calc(var(--s3) + var(--safe-b)); transform: translateY(100%); transition: transform .38s var(--ease-io); max-width: var(--col); margin: 0 auto; }
 .sheet.is-open .sheet__scrim { opacity: 1; }
 .sheet.is-open .sheet__panel { transform: none; }
