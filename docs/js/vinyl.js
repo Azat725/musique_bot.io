@@ -761,6 +761,7 @@ function enterIdle() {
   // move the stage so the record sits in the middle of the screen, slightly larger
   const r = stage.getBoundingClientRect();
   const size = (rec?.el.offsetWidth || r.width) * (turntable() ? 1.5 : devOf(rec)?.idleScale || 1); // the whole deck must fit
+  root.style.setProperty('--idle-dx', `${Math.round(innerWidth / 2 - (r.left + r.width / 2))}px`);
   root.style.setProperty('--idle-dy', `${Math.round(innerHeight / 2 - (r.top + r.height / 2))}px`);
   root.style.setProperty('--idle-scale', Math.min(1.16, (innerWidth * 0.94) / size).toFixed(3));
   idle = true;

@@ -654,7 +654,6 @@ body.player-open .mini { opacity: 0; pointer-events: none; }
 .login__open { display: flex; align-items: center; justify-content: center; width: 100%; height: 48px; text-decoration: none; }
 .login__state { margin: 12px 0 4px; font-size: 13.5px; text-align: center; color: var(--text-3); }
 .confirm__text { margin: 0 0 6px; padding: 0 2px 8px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
-body.player-open .toast { bottom: calc(24px + var(--safe-b)); }
 
 /* titles in the serif face use the theme's heading colour (--heading is the text colour unless the theme sets one) */
 .view__title, .section__title, .sheet__title, .dialog__title, .empty__title, .lyrics__title, .fp__title,
@@ -952,7 +951,8 @@ body.player-open .toast { bottom: calc(24px + var(--safe-b)); }
 @media (min-width: 1000px) {
   body { --rail-width: clamp(200px, 17vw, 272px); }
   #main { margin-inline-start: var(--rail-width); padding: var(--s6) var(--s5); }
-  #main .view { max-width: 1440px; }
+  #main .view { max-width: 1040px; }
+  #main .view.home { max-width: 1440px; }
   body.has-mini #main { padding-bottom: calc(var(--mini-h) + var(--s6) + var(--safe-b)); }
 
   .nav { inset: 0 auto 0 0; width: var(--rail-width); height: auto; overflow-y: auto;
@@ -971,4 +971,11 @@ body.player-open .toast { bottom: calc(24px + var(--safe-b)); }
     border-radius: 0; padding: 0 var(--s6) var(--safe-b); gap: var(--s4); }
   .toast { left: calc(50% + var(--rail-width) / 2); bottom: var(--s5); }
   body.has-mini .toast { bottom: calc(var(--mini-h) + var(--s5) + var(--safe-b)); }
+}
+
+body.has-mini.player-open .toast, body.player-open .toast {
+  left: 50%; top: calc(var(--s6) * 2 + env(safe-area-inset-top, 0px)); bottom: auto; width: max-content;
+}
+@media (min-width: 900px) and (min-height: 521px) {
+  body.has-mini.player-open .toast, body.player-open .toast { top: auto; bottom: var(--s5); }
 }

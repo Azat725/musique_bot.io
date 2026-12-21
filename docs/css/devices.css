@@ -373,3 +373,34 @@ html[data-radio-night] .rx__glass::after { opacity: .45; }
 .rx--car button.rx__screen { appearance: none; border: 0; pointer-events: auto; cursor: pointer; }
 .rx--car button.rx__screen:focus-visible, .dv-radio:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .rx--car .rx__screen { box-shadow: inset 0 0 0 1px #0006, 0 1px 0 #fff5; }
+
+/* Wide listening room: the instrument and the transport share a centre line. */
+@media (min-width: 900px) and (min-height: 521px) {
+  .fp:not(.is-bare) {
+    --size: min(40vw, 62vh, 500px);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr repeat(4, auto) 1fr;
+    column-gap: min(6vw, 88px); padding: var(--s5) max(var(--s6), calc(50% - 560px));
+  }
+  .fp:not(.is-bare).is-turntable { --size: min(26vw, 46vh, 330px); }
+  .fp:not(.is-bare).is-cassette { --size: min(31vw, 48vh, 395px); }
+  .fp:not(.is-bare).is-reel { --size: min(32vw, 46vh, 405px); }
+  .fp:not(.is-bare):is(.is-cd, .is-phonograph) { --size: min(32vw, 36vh, 340px); }
+  .fp:not(.is-bare):is(.is-radio-car, .is-radio-home) { --size: min(42vw, 64vh, 520px); }
+  .fp:not(.is-bare) .fp__top { grid-column: 1 / -1; border-bottom: 1px solid var(--line); height: 56px; }
+  .fp:not(.is-bare) .fp__stage { grid-column: 1; grid-row: 2 / -1; min-height: 0; }
+  .fp:not(.is-bare) :is(.fp__info, .progress, .controls, .fp__extra) { grid-column: 2; min-width: 0; }
+  .fp:not(.is-bare) .fp__info { grid-row: 3; margin: 0; }
+  .fp:not(.is-bare) .progress { grid-row: 4; }
+  .fp:not(.is-bare) .controls { grid-row: 5; }
+  .fp:not(.is-bare) .fp__extra { grid-row: 6; }
+  .fp__title { font-size: clamp(28px, 2.6vw, 40px); }
+  .fp__artist { margin-top: var(--s2); font-size: 18px; }
+  .fp .progress, .fp .fp__extra { margin-top: var(--s5); }
+  .fp .fp__extra { padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .fp .pill { min-height: 44px; }
+  .fp .pill--icon { width: 44px; }
+  .fp :is(.pill, .icon-btn):hover { background: var(--surface); color: var(--accent-text); }
+  .fp .play-btn:hover { background: var(--accent-press); }
+  .fp .device-hint { top: calc(var(--s6) * 3); }
+}

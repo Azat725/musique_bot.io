@@ -154,7 +154,7 @@
 .fp.is-idle .progress { transform: translateY(20px); transition-delay: .12s; }
 .fp.is-idle .controls { transform: translateY(26px); transition-delay: .18s; }
 .fp.is-idle .fp__extra { transform: translateY(32px); transition-delay: .24s; }
-.fp.is-idle .fp__stage { transform: translateY(var(--idle-dy, 0)) scale(var(--idle-scale, 1.12)); transition: transform 1.2s var(--ease-io) .15s; }
+.fp.is-idle .fp__stage { transform: translate(var(--idle-dx, 0), var(--idle-dy, 0)) scale(var(--idle-scale, 1.12)); transition: transform 1.2s var(--ease-io) .15s; }
 .fp.is-idle { cursor: none; }
 
 /* ---------- turntable mode (Settings → Customization) ----------

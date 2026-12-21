@@ -205,3 +205,19 @@
 .sx-sleeve__front { position: absolute; inset: 0 auto 0 0; aspect-ratio: 1; background: var(--bordeaux); color: var(--cream); padding: var(--s4); display: grid; align-content: space-between; text-align: left; box-shadow: 3px 2px 0 var(--navy); }
 .sx-sleeve__front b { font: 600 clamp(56px, 16vw, 100px)/1 var(--font-serif); }
 .sx-sleeve__front span { border-top: 3px double currentColor; padding-top: var(--s2); font-family: var(--font-serif); }
+
+@media (min-width: 900px) and (min-height: 521px) {
+  .stories { background: var(--shade); }
+  .stories__top, .story {
+    inset: 0; margin: auto; width: min(90vw, 980px); height: min(88vh, 600px);
+    border-radius: var(--r-lg);
+  }
+  .stories__top { pointer-events: none; padding: var(--s5); }
+  .stories__close { pointer-events: auto; width: 44px; height: 44px; }
+  .story { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); text-align: start;
+    gap: var(--s6); padding: calc(3 * var(--s6)) var(--s6) var(--s6); }
+  .story__copy { justify-self: center; }
+  .story__title { font-size: clamp(32px, 3vw, 42px); }
+  .story__text { margin-top: var(--s4); font-size: 17px; }
+  .story__art { max-height: 100%; }
+}

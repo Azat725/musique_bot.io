@@ -579,3 +579,21 @@ test('lists scroll independently and restore their position across tabs', async 
   await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(350);
   expect(await page.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight && scrollY === 0)).toBe(true);
 });
+
+test('wide players keep the timeline between track details and controls', async ({page}) => {
+  await boot(page, {lang:'ru'});
+  await page.evaluate(async track => {
+    (await import('/js/player.js')).player.playQueue([track]);
+    (await import('/js/vinyl.js')).openPlayer();
+  }, tracks[0]);
+  await expect(page.locator('.fp.is-open')).toBeVisible();
+  for (const width of [900, 1280, 1920]) {
+    await page.setViewportSize({width,height:width === 900 ? 540 : 800});
+    await expect.poll(() => page.evaluate(() => {
+      const [stage, info, bar, controls, extra] = ['.fp__stage','.fp__info','.progress','.controls','.fp__extra']
+        .map(selector => document.querySelector(selector).getBoundingClientRect());
+      return stage.right < info.left && info.bottom <= bar.top && bar.bottom <= controls.top
+        && controls.bottom <= extra.top && extra.bottom <= innerHeight && extra.right <= innerWidth;
+    })).toBe(true);
+  }
+});
