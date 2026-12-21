@@ -131,6 +131,7 @@ function mainPage() {
     ${group(t('custom_player'), playerStrip() + playerColours(), t(radioMode() ? 'radio_settings_note' : 'custom_player_note'))}
     ${group(t('settings_look'), themeGrid()
       + stacked(t('settings_theme'), '', segmented('theme', [['system', t('theme_system')], ['light', t('theme_light')], ['dark', t('theme_dark')]], settings.theme))
+      + (THEMES.winter ? toggle('winterSnow', t('winter_snow'), t('winter_snow_hint')) : '')
       + toggle('themeFont', t('theme_font'), t('theme_font_hint'))
       + row('presets', t('look_presets'), t('look_presets_hint')))}
     ${group(t('settings_player'), toggle('bareDeck', t('custom_bare'), t('custom_bare_hint'))

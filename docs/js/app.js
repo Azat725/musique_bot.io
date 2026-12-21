@@ -49,6 +49,17 @@ function applyTheme() {
   const doc = document.documentElement;
   doc.dataset.theme = theme;
   doc.dataset.mode = mode;
+  const snow = document.getElementById('winter-snow');
+  if (theme !== 'winter' || !settings.winterSnow) snow?.remove();
+  else if (!snow) {
+    const layer = h('<div id="winter-snow" aria-hidden="true"></div>');
+    for (let i = 0; i < 36; i++) {
+      const flake = document.createElement('i');
+      flake.style.cssText = `left:${(i + .5) * 100 / 36}%; animation-duration:${9 + i % 9}s; animation-delay:-${(i * 7.31) % 16}s`;
+      layer.append(flake);
+    }
+    document.body.append(layer);
+  }
   if (settings.recordColor && settings.recordColor !== 'black') doc.dataset.vinyl = settings.recordColor;
   else delete doc.dataset.vinyl;
   if (settings.deckColor && settings.deckColor !== 'walnut') doc.dataset.deck = settings.deckColor;

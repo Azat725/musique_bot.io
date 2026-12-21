@@ -4,6 +4,9 @@ import { PODCASTS } from './podcast-i18n.js';
 export const UX = {
   ru: {
     ...PODCASTS.ru,
+    theme_loving: 'Loving', theme_desc_loving: 'Нежный розовый, малина и мягкие линии',
+    theme_winter: 'Новый год', theme_desc_winter: 'Еловая зелень, бордо и золото. До 14 января включительно',
+    winter_snow: 'Падающий снег', winter_snow_hint: 'Лёгкий снег поверх новогодней темы. Учитывает системное ограничение движения.',
     upload_mp3: 'Загрузить свой MP3', upload_busy: 'Загружаем файл…', upload_done: 'В избранном: {title}', upload_large: 'Можно загрузить до 20 МиБ.', upload_invalid: 'Выберите исправный MP3-файл.', upload_wait: 'Попробуйте загрузить файл позже.', upload_failed: 'Загрузка не удалась. Попробуйте ещё раз.',
     artist_catalog_unavailable: 'Полный каталог исполнителя пока недоступен.', artist_known_tracks: 'Доступные треки',
     artist_liked_tracks: 'Ваши любимые треки исполнителя', artist_liked_empty: 'У вас пока нет любимых треков этого исполнителя',
@@ -119,6 +122,9 @@ export const UX = {
   },
   en: {
     ...PODCASTS.en,
+    theme_loving: 'Loving', theme_desc_loving: 'Blush pink, raspberry and soft curves',
+    theme_winter: 'New Year', theme_desc_winter: 'Pine green, burgundy and gold. Available through January 14',
+    winter_snow: 'Falling snow', winter_snow_hint: 'Light snowfall over the New Year theme. Respects reduced motion.',
     upload_mp3: 'Upload your MP3', upload_busy: 'Uploading file…', upload_done: 'Added to favourites: {title}', upload_large: 'Choose a file up to 20 MiB.', upload_invalid: 'Choose a valid MP3 file.', upload_wait: 'Please try uploading later.', upload_failed: 'Upload failed. Please try again.',
     artist_catalog_unavailable: 'The full artist catalog is currently unavailable.', artist_known_tracks: 'Available tracks',
     artist_liked_tracks: 'Your liked songs by this artist', artist_liked_empty: 'You haven’t liked any songs by this artist yet',

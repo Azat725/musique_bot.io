@@ -338,6 +338,43 @@
   --seg-on: #F0B84A; --on-seg-on: #1E1712;
 }
 
+:root[data-theme="loving"][data-mode="light"] {
+  --bg: #FFF3F7; --surface: #FFFBFC; --surface-2: #F7DEE9;
+  --text: #482437; --text-2: #77465D; --text-3: #87546C; --line: #EDCAD9; --heading: #803555;
+  --accent: #A03261; --accent-text: #952953; --accent-press: #81244B; --accent-soft: #F9D5E4; --on-accent: #FFFFFF;
+  --tile-navy: #733650; --mini: #632B46; --on-mini: #FFE6EF; --toast: #682D47; --on-toast: #FFF5F9;
+  --scrim: rgba(30, 17, 25, .42); --shade: rgba(30, 17, 25, .55); --shadow: rgba(30, 17, 25, .2);
+  --vinyl: #24141D; --groove: rgba(255, 255, 255, .05); --groove-strong: rgba(255, 255, 255, .11); --sheen: rgba(255, 255, 255, .07);
+  --seg-on: var(--heading); --on-seg-on: var(--bg);
+}
+:root[data-theme="loving"][data-mode="dark"] {
+  --bg: #281A24; --surface: #382431; --surface-2: #452F3D;
+  --text: #FFEAF3; --text-2: #EABCCF; --text-3: #D4A1B9; --line: #604052; --heading: #FFC6DE;
+  --accent: #F3A6C6; --accent-text: #FFB4D2; --accent-press: #E68FB3; --accent-soft: #63374C; --on-accent: #40162A;
+  --tile-navy: #793855; --mini: #522E42; --on-mini: #FFE3EF; --toast: #FFD5E6; --on-toast: #3A2030;
+  --scrim: rgba(0, 0, 0, .6); --shade: rgba(0, 0, 0, .65); --shadow: rgba(0, 0, 0, .5);
+  --vinyl: #160D12; --groove: rgba(255, 255, 255, .05); --groove-strong: rgba(255, 255, 255, .11); --sheen: rgba(255, 255, 255, .07);
+  --seg-on: var(--heading); --on-seg-on: var(--bg);
+}
+:root[data-theme="winter"][data-mode="light"] {
+  --bg: #EDF5EF; --surface: #FAFDF8; --surface-2: #DDEBE0;
+  --text: #153B32; --text-2: #3F6256; --text-3: #4B685C; --line: #C5D9CB; --heading: #154F40;
+  --accent: #982339; --accent-text: #912438; --accent-press: #791B2E; --accent-soft: #F4DADC; --on-accent: #FFFFFF;
+  --tile-navy: #154C41; --mini: #103E35; --on-mini: #F6DB9D; --toast: #163E35; --on-toast: #FFF9E7;
+  --scrim: rgba(30, 17, 25, .42); --shade: rgba(30, 17, 25, .55); --shadow: rgba(30, 17, 25, .2);
+  --vinyl: #101817; --groove: rgba(255, 255, 255, .05); --groove-strong: rgba(255, 255, 255, .11); --sheen: rgba(255, 255, 255, .07);
+  --seg-on: var(--heading); --on-seg-on: var(--bg);
+}
+:root[data-theme="winter"][data-mode="dark"] {
+  --bg: #0D2723; --surface: #153831; --surface-2: #20453D;
+  --text: #F8F1DA; --text-2: #BFD6C8; --text-3: #A5C5B8; --line: #36594F; --heading: #F5D28F;
+  --accent: #F2CB84; --accent-text: #FFD78C; --accent-press: #E4B669; --accent-soft: #59412F; --on-accent: #342011;
+  --tile-navy: #84283B; --mini: #752236; --on-mini: #FFF1D1; --toast: #FAE3B0; --on-toast: #19332D;
+  --scrim: rgba(0, 0, 0, .6); --shade: rgba(0, 0, 0, .65); --shadow: rgba(0, 0, 0, .5);
+  --vinyl: #081210; --groove: rgba(255, 255, 255, .05); --groove-strong: rgba(255, 255, 255, .11); --sheen: rgba(255, 255, 255, .07);
+  --seg-on: var(--heading); --on-seg-on: var(--bg);
+}
+
 /* ---------- record colour (Settings → Customization); after the themes so it wins over their --vinyl ---------- */
 :root[data-theme][data-vinyl="bordeaux"] { --vinyl: #5A1420; --groove: rgba(255, 220, 220, 0.06); --groove-strong: rgba(255, 220, 220, 0.13); --sheen: rgba(255, 230, 230, 0.08); }
 :root[data-theme][data-vinyl="brown"] { --vinyl: #4A2E1E; --groove: rgba(255, 235, 210, 0.06); --groove-strong: rgba(255, 235, 210, 0.13); --sheen: rgba(255, 235, 210, 0.08); }

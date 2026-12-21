@@ -3,8 +3,17 @@
  *  pickers. The early script in index.html keeps its own copy of the backgrounds — keep both in step. Both tables are
  *  written by a generator from the palettes, so change a palette there and not by hand in three places. */
 
+// A seasonal choice, in local time. Keep the first paint in index.html in sync.
+export function winterSeason(date = new Date()) {
+  return date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 14);
+}
+
 export const THEMES = {
   classic: null, // follows Auto / Light / Dark with the palettes of tokens.css (:root and :root[data-theme="dark"])
+  loving: { light: { bg: '#FFF3F7', swatch: ['#FFF3F7', '#F7DEE9', '#A03261', '#803555'] },
+    dark: { bg: '#281A24', swatch: ['#281A24', '#63374C', '#F3A6C6', '#FFEAF3'] } },
+  ...(winterSeason() ? { winter: { light: { bg: '#EDF5EF', swatch: ['#EDF5EF', '#154F40', '#982339', '#F6DB9D'] },
+    dark: { bg: '#0D2723', swatch: ['#0D2723', '#752236', '#F2CB84', '#F8F1DA'] } } } : {}),
   navy: { light: { bg: '#F3EBDA', swatch: ['#F3EBDA', '#14213D', '#A8394A', '#6B4A32'] },
     dark: { bg: '#0F1A2E', swatch: ['#0F1A2E', '#6B4A32', '#F1E6D2', '#A8394A'] } },
   noir: { light: { bg: '#F2F2F0', swatch: ['#F2F2F0', '#1A1A1A', '#9E2B3C', '#3A3A3A'] },

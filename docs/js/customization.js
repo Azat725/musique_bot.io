@@ -5,7 +5,7 @@ import { THEMES } from './themes.js';
 import { esc, haptic, promptName, sheet, toast } from './ui.js';
 
 /** Everything that makes up a look: the theme and its mode, the typeface, the player and the colours of each one. */
-export const LOOK_KEYS = ['colorTheme', 'theme', 'themeFont', 'playerMode', 'recordColor', 'deckColor', 'tapeColor', 'recorderColor',
+export const LOOK_KEYS = ['colorTheme', 'theme', 'themeFont', 'winterSnow', 'playerMode', 'recordColor', 'deckColor', 'tapeColor', 'recorderColor',
   'cdColor', 'reelColor', 'lidColor', 'radioCar', 'radioHome'];
 const MAX_LOOKS = 8;
 const snapshot = () => Object.fromEntries(LOOK_KEYS.map((k) => [k, settings[k]]));

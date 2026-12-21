@@ -597,3 +597,27 @@ test('wide players keep the timeline between track details and controls', async 
     })).toBe(true);
   }
 });
+
+test('Loving and seasonal snow respect the selected theme and motion preference', async ({page}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 23, 12));
+  await boot(page, {colorTheme:'loving',themeFont:true});
+  await settings(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme-font','loving');
+  await page.locator('.theme-tile[data-value="winter"]').click();
+  await expect(page.locator('#winter-snow')).toBeVisible();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('#winter-snow')).toBeHidden();
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('[data-toggle="winterSnow"]').click();
+  await expect(page.locator('#winter-snow')).toHaveCount(0);
+  await page.locator('.theme-tile[data-value="loving"]').click();
+  await expect(page.locator('[data-toggle="winterSnow"]')).toBeHidden();
+});
+
+test('after January 14 the previous palette returns', async ({page}) => {
+  await page.clock.setFixedTime(new Date(2027, 0, 15, 12));
+  await boot(page, {colorTheme:'winter',beforeWinter:'loving'});
+  await settings(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme','loving');
+  await expect(page.locator('.theme-tile[data-value="winter"]')).toHaveCount(0);
+});

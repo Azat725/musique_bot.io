@@ -1,4 +1,4 @@
-export const TYPEFACES = { navy:'Cormorant Garamond',noir:'Oswald',bordo:'PT Serif',green:'PT Serif Caption',richesse:'Cormorant',obsidian:'Manrope',terracotta:'Alegreya',tuscan:'Merriweather',ussr:'Russo One',ddr:'Roboto Condensed',eighties:'Rubik Mono One',depression:'Bitter' };
+export const TYPEFACES = { loving:'Nunito',winter:'PT Serif',navy:'Cormorant Garamond',noir:'Oswald',bordo:'PT Serif',green:'PT Serif Caption',richesse:'Cormorant',obsidian:'Manrope',terracotta:'Alegreya',tuscan:'Merriweather',ussr:'Russo One',ddr:'Roboto Condensed',eighties:'Rubik Mono One',depression:'Bitter' };
 export function loadTypeface(theme) {
   const face=TYPEFACES[theme]; if(!face)return;
   const id='font-'+theme;

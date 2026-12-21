@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { NATIVE_MODE } from './themes.js';
+import { NATIVE_MODE, THEMES } from './themes.js';
 
 const tg = window.Telegram?.WebApp;
 const KEY = 'musique.settings';
@@ -15,6 +15,9 @@ const tgLang = tg?.initDataUnsafe?.user?.language_code || navigator.language || 
 const RENAMED_THEMES = { oldmoney: 'richesse', sky: 'classic' };
 function migrate() {
   if (!Number.isInteger(settings.crossfade) || settings.crossfade < 0 || settings.crossfade > 12) settings.crossfade = 4;
+  if (settings.colorTheme === 'winter' && !THEMES.winter) {
+    settings.colorTheme = THEMES[settings.beforeWinter] ? settings.beforeWinter : 'classic';
+  }
   const next = RENAMED_THEMES[settings.colorTheme];
   if (next) settings.colorTheme = next;
   // light and dark came to every colour theme: until then Auto / Light / Dark did nothing for them, so whoever has one
@@ -46,6 +49,7 @@ export const settings = {
   lidColor: 'clear', // the portable CD player's lid: 'clear' or 'silver'
   cdColor: 'silver', // the portable player's body
   reelColor: 'silver', // the reel-to-reel recorder's cabinet
+  winterSnow: true, beforeWinter: 'classic',
   themeFont: false, // keep the familiar type until explicitly enabled
   // the radio: which car and which home set (devices/receivers.js), the station on air, and the car's surroundings
   radioCar: 'fiat500', radioHome: 'spidola', radioStation: '',
@@ -86,6 +90,9 @@ export function sharedSettings() {
 export function updateSettings(patch, { remote = false } = {}) {
   if (remote) { // only what a device may take over, and only known keys
     patch = Object.fromEntries(Object.entries(patch).filter(([k]) => !DEVICE_ONLY.has(k) && k in settings));
+  }
+  if (!remote && patch.colorTheme === 'winter' && settings.colorTheme !== 'winter') {
+    settings.beforeWinter = settings.colorTheme;
   }
   Object.assign(settings, patch);
   if (remote) migrate();

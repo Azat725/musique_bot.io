@@ -29,7 +29,10 @@
       var w = window.Telegram && window.Telegram.WebApp;
       // custom colour themes: [light background, dark background] — the same table as THEMES in js/themes.js
       var key = { oldmoney: 'richesse' }[s.colorTheme] || s.colorTheme; // a renamed theme (js/store.js migrates the setting itself)
-      var custom = { navy: ['#F3EBDA', '#0F1A2E'],
+      var today = new Date();
+      if (key === 'winter' && today.getMonth() !== 11 && !(today.getMonth() === 0 && today.getDate() <= 14)) key = s.beforeWinter;
+      var custom = { loving: ['#FFF3F7', '#281A24'], winter: ['#EDF5EF', '#0D2723'],
+        navy: ['#F3EBDA', '#0F1A2E'],
         noir: ['#F2F2F0', '#121212'],
         bordo: ['#F6ECE6', '#4A121C'],
         green: ['#F1EDDD', '#12261D'],
