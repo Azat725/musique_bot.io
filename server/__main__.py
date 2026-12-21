@@ -57,7 +57,7 @@ async def main() -> None:
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(32))
     music.start_workers()
     await db.init()
-    await asyncio.to_thread(music.index_cache)
+    await asyncio.to_thread(music.index_cache, await db.fallback_ids())
     server = uvicorn.Server(uvicorn.Config(api.app, host=config.HOST, port=config.PORT, log_level="warning",
                                            backlog=4096, timeout_keep_alive=20))
     web = asyncio.create_task(server.serve())

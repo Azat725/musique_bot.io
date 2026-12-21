@@ -1,0 +1,119 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from server import config, db, music, sources
+
+
+class OriginalTests(unittest.IsolatedAsyncioTestCase):
+    vid = "abcdefghijk"
+
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.cache = Path(tmp)
+        self.enterContext(patch.multiple(config, CACHE_DIR=self.cache, DB_PATH=self.cache / "db.sqlite"))
+        self.enterContext(patch.multiple(music, _files={}, _indexed=True, _yt_blocked_until=0,
+                                         _yt_probing=False, _yt_backoff=0, _block_hits={}, _why={}, _retry_original={},
+                                         _prune_soon=lambda: None))
+        self.original = self.cache / f"yt-{self.vid}.m4a"
+        self.backup = self.cache / f"{self.vid}.m4a"
+
+    async def test_cached_fallback_does_not_pin_playback_after_recovery(self):
+        self.backup.write_bytes(b"backup")
+        music._yt_blocked_until = 100
+        with (patch.object(music.time, "time", return_value=50) as clock,
+              patch.object(music, "_fallback_audio", return_value=self.backup) as fallback,
+              patch.object(music, "_offload", return_value=self.original) as download):
+            self.assertEqual(await music.ensure_file(self.vid), self.backup)
+            self.assertEqual(music.ready_original(self.vid), self.backup)
+            download.assert_not_called()
+            clock.return_value = 101
+            self.assertIsNone(music.ready_original(self.vid))
+            self.original.write_bytes(b"original")
+            paths = await asyncio.gather(*(music.ensure_file(self.vid) for _ in range(20)))
+            self.assertEqual(set(paths), {self.original})
+            self.assertEqual(music.ready_original(self.vid), self.original)
+            self.assertEqual(music._yt_blocked_until, 0)
+            download.assert_awaited_once_with(music._yt_download, self.vid)
+            fallback.assert_awaited_once()
+
+    async def test_restart_distinguishes_legacy_backups_from_originals(self):
+        await db.init()
+        self.addAsyncCleanup(db.close)
+        await sources.remember_match(self.vid, {"artist": "A", "title": "Song", "duration": 100}, "sc", "known")
+        self.backup.write_bytes(b"backup")
+        other = self.cache / "other000001.m4a"
+        other.write_bytes(b"original")
+        music.index_cache(await db.fallback_ids())
+        self.assertIsNone(music.ready_original(self.vid))
+        self.assertEqual(music.ready_original(other.stem), other)
+        with patch.object(music, "_offload", side_effect=RuntimeError("HTTP Error 403")) as download:
+            self.assertEqual(await music.ensure_file(self.vid), self.backup)
+            self.assertEqual(await music.ensure_file(self.vid), self.backup)
+            download.assert_awaited_once()
+        self.original.write_bytes(b"original")
+        music.index_cache(await db.fallback_ids())
+        self.assertEqual(music.ready_original(self.vid), self.original)
+
+    async def test_probe_does_not_pause_everyone_for_an_age_restricted_video(self):
+        music._yt_blocked_until = 1
+        music._yt_backoff = 300
+        with (patch.object(music, "_offload", side_effect=[RuntimeError("Sign in to confirm your age"), self.original]),
+              patch.object(music, "_fallback_audio", side_effect=LookupError())):
+            with self.assertRaises(LookupError):
+                await music.ensure_file(self.vid)
+            self.assertEqual(music.failure(self.vid), "age")
+            self.assertEqual(await music.ensure_file("other000001"), self.original)
+            self.assertEqual(music._yt_blocked_until, 0)
+
+    async def test_transient_failure_retries_original_before_any_fallback(self):
+        with (patch.object(music, "_offload", side_effect=[RuntimeError("HTTP Error 503"), self.original]) as download,
+              patch.object(music, "_fallback_audio", side_effect=AssertionError("unexpected backup"))):
+            self.assertEqual(await music.ensure_file(self.vid), self.original)
+            self.assertEqual(download.await_count, 2)
+
+    async def test_stale_saved_match_never_overrides_current_server_identity(self):
+        meta = {"artist": "Artist", "title": "Song", "duration": 200}
+        stale = {**meta, "artist": "Wrong"}
+        with (patch.dict(music._meta, {self.vid: meta}),
+              patch.object(sources, "remembered_match", return_value=(stale, "sc", "old")),
+              patch.object(sources, "remember_match"),
+              patch.object(music, "_offload", return_value=(self.backup, "new")) as download):
+            await music._fallback_audio(self.vid)
+            self.assertEqual(download.await_args.args[2], meta)
+            self.assertNotIn("old", download.await_args.args)
+
+    def test_uploader_cannot_claim_another_artist_in_the_title(self):
+        meta = {"artist": "Artist", "title": "Song", "duration": 200}
+        self.assertFalse(music._sc_matches(meta, {"uploader": "Artist Covers", "title": "Artist - Song", "duration": 200}))
+
+    async def test_offline_and_effect_copies_follow_the_original_after_recovery(self):
+        self.backup.write_bytes(b"backup")
+        self.original.write_bytes(b"original")
+        music._yt_blocked_until = float("inf")
+        with (patch.object(config, "FFMPEG", "ffmpeg"),
+              patch.multiple(music, SAVE_DIR=self.cache / "save", FX_DIR=self.cache / "fx"),
+              patch.object(music, "_fallback_audio", return_value=self.backup),
+              patch.object(music, "_offload", return_value=self.original),
+              patch.object(music, "_ff", side_effect=lambda fn, src, dest, *args: dest.write_bytes(src.read_bytes()))):
+            music.SAVE_DIR.mkdir()
+            music.FX_DIR.mkdir()
+            for expected in (b"backup", b"original"):
+                self.assertEqual((await music.save_file(self.vid)).read_bytes(), expected)
+                self.assertEqual((await music.fx_file(self.vid, "am")).read_bytes(), expected)
+                music._yt_blocked_until = 1
+
+    def test_video_id_is_not_an_http_status(self):
+        self.assertEqual(music.why_reason(RuntimeError("[youtube] ab429cd403e: timed out")), "")
+        self.assertEqual(music.why_reason(RuntimeError("Video unavailable. Sign in to confirm your age")), "age")
+
+    async def test_retry_after_is_respected_even_on_transient_errors(self):
+        error = RuntimeError("HTTP Error 503")
+        error.headers = {"Retry-After": "600"}
+        with (patch.object(music, "_offload", side_effect=error) as download,
+              patch.object(music, "_fallback_audio", return_value=self.backup)):
+            self.assertEqual(await music.ensure_file(self.vid), self.backup)
+            self.assertGreater(music.status()["yt_pause"], 590)
+            download.assert_awaited_once()

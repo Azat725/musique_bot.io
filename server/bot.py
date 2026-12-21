@@ -110,7 +110,7 @@ async def prepare_track_card(user: dict, track: dict, link: str) -> str:
     label = "Открыть в Musique" if (user.get('language_code') or '').startswith('ru') else "Open in Musique"
     common = dict(id=track['id'], reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=label, url=link)]]))
-    file_id = await db.tg_file(track['id'])
+    file_id = await db.tg_file(music.original_key(track['id']))
     if file_id:
         result = InlineQueryResultCachedAudio(**common, audio_file_id=file_id, caption=caption, parse_mode=None)
     elif (cover := track.get('cover') or '').startswith('https://'):
@@ -437,7 +437,8 @@ async def send_track(chat_id: int, track_id: str, lang: str | None) -> None:
     if not music.ID_RE.match(track_id):
         return
     meta = await music.track_meta(track_id) or {"title": track_id, "artist": "", "duration": 0, "cover": ""}
-    file_id = await db.tg_file(track_id)
+    key = music.original_key(track_id)
+    file_id = await db.tg_file(key)
     try:
         if file_id:
             await _bot.send_audio(chat_id, file_id)
@@ -450,8 +451,8 @@ async def send_track(chat_id: int, track_id: str, lang: str | None) -> None:
             title=meta["title"], performer=meta["artist"], duration=meta["duration"] or None,
             thumbnail=await _thumbnail(meta.get("cover", "")),
         )
-        if msg.audio:
-            await db.save_tg_file(track_id, msg.audio.file_id)
+        if msg.audio and not music.is_fallback(track_id, path):
+            await db.save_tg_file(key, msg.audio.file_id)
     except Exception:
         log.exception("send_track failed for %s", track_id)
         await _bot.send_message(chat_id, _t(lang, "failed"))

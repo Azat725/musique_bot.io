@@ -191,6 +191,11 @@ async def save_sources(rows: list[tuple[str, str]]) -> None:
         "INSERT INTO sources (id, ref) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET ref = excluded.ref", rows))
 
 
+async def fallback_ids() -> set[str]:
+    """Identify cached replacements written under the same name as the original before the cache split."""
+    return await _run(lambda: {row["id"].removeprefix("fallback:") for row in _q("SELECT id FROM sources WHERE id GLOB 'fallback:*'")})
+
+
 async def source_ref(track_id: str) -> str | None:
     row = await _run(_one, "SELECT ref FROM sources WHERE id = ?", (track_id,))
     return row["ref"] if row else None

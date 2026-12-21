@@ -710,8 +710,9 @@ def mime_for(ext: str) -> str:
 
 
 def _on_disk(vid: str) -> Path | None:
-    for p in config.CACHE_DIR.glob(f"{vid}.*"):
-        if p.suffix in AUDIO_EXTS and p.stat().st_size > 0:
+    for ext in AUDIO_EXTS:
+        p = config.CACHE_DIR / f"{vid}{ext}"
+        if p.is_file() and p.stat().st_size > 0:
             return p
     return None
 
@@ -722,7 +723,15 @@ _files: dict[str, Path] = {}
 _indexed = False
 
 
-def index_cache() -> None:
+def original_key(vid: str) -> str:
+    return "yt-" + vid if YT_ID_RE.fullmatch(vid) else vid
+
+
+def is_fallback(vid: str, path: Path) -> bool:
+    return bool(YT_ID_RE.fullmatch(vid) and _files.get(vid) == path)
+
+
+def index_cache(fallback_ids: set[str] | frozenset[str] = frozenset()) -> None:
     """Fill the index from the cache folder (run in a thread at start; also removes downloads cut off mid-way)."""
     global _indexed
     found: dict[str, Path] = {}
@@ -735,14 +744,16 @@ def index_cache() -> None:
                 with contextlib.suppress(OSError):
                     os.unlink(e.path)
             elif ext in AUDIO_EXTS and e.stat().st_size > 0:
-                found[name] = Path(e.path)
+                # Older versions used the bare video id for both sources. Only a verified match marks a backup.
+                key = name if name in fallback_ids else original_key(name)
+                found[key] = Path(e.path)
     _files.clear()
     _files.update(found)
     _indexed = True
     log.info("cache index: %d tracks", len(found))
 
 
-def _cached_file(vid: str) -> Path | None:
+def _cache_entry(vid: str) -> Path | None:
     if not _indexed:  # tests, and the first moments after start
         return _on_disk(vid)
     path = _files.get(vid)
@@ -752,32 +763,49 @@ def _cached_file(vid: str) -> Path | None:
     return path
 
 
-def _keep(vid: str, path: Path) -> Path:
+_retry_original: dict[str, float] = {}
+
+
+def _cached_file(vid: str) -> Path | None:
+    key = original_key(vid)
+    path = _cache_entry(key)
+    if path or key == vid:
+        return path
+    now = time.time()
+    if ((_yt_probing and vid not in _downloads) or now < _yt_blocked_until
+            or (not _yt_blocked_until and now < _retry_original.get(vid, 0))):
+        return _cache_entry(vid)
+    return None
+
+
+def _keep(vid: str, path: Path, *, fallback: bool = False) -> Path:
     if path.parent == config.CACHE_DIR:
-        _files[vid] = path
+        _files[vid if fallback else original_key(vid)] = path
     return path
 
 
 def _yt_download(vid: str) -> Path:
-    marker = config.CACHE_DIR / f'{vid}.size'
+    key = original_key(vid)
+    marker = config.CACHE_DIR / f'{key}.size'
     announced = False
 
     def progress(event):
         nonlocal announced
         if (not announced and event['status'] == 'downloading' and event.get('total_bytes') and
                 event.get('info_dict', {}).get('protocol') in ('http', 'https') and
-                event.get('tmpfilename') == str(config.CACHE_DIR / f'{vid}.m4a.part')):
+                event.get('tmpfilename') == str(config.CACHE_DIR / f'{key}.m4a.part')):
             marker.write_text(f".m4a {event['total_bytes']}")
             announced = True
 
-    opts = _yt_opts(format="140/bestaudio[ext=m4a]/bestaudio",
-                    progress_hooks=[progress], outtmpl=str(config.CACHE_DIR / f"{vid}.%(ext)s"))
+    opts = _yt_opts(format="140/bestaudio[ext=m4a]/bestaudio", retries=1, fragment_retries=1,
+                    extractor_retries=1, skip_unavailable_fragments=False,
+                    progress_hooks=[progress], outtmpl=str(config.CACHE_DIR / f"{key}.%(ext)s"))
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([f"https://www.youtube.com/watch?v={vid}"])
     finally:
         marker.unlink(missing_ok=True)
-    path = _on_disk(vid)
+    path = _on_disk(key)
     if not path:
         raise RuntimeError("download produced no file")
     return path
@@ -798,7 +826,10 @@ def _sc_matches(meta: dict, entry: dict) -> bool:
     raw = entry.get('title') or ''
     if sources.alternate(raw):
         return False
-    title, artist = _clean(raw, entry.get('artist') or entry.get('uploader') or '')
+    artist = entry.get('artist') or entry.get('uploader') or ''
+    if sources.words(artist) != sources.words(meta['artist']):
+        return False
+    title, artist = _clean(raw, artist)
     return sources.same_recording(meta, artist, title, entry.get('duration') or 0)
 
 
@@ -885,7 +916,9 @@ def _prune_cache() -> None:
             p.unlink(missing_ok=True)
             total -= size
             if p.parent == config.CACHE_DIR:
-                _files.pop(p.stem, None)
+                key = p.stem if _files.get(p.stem) == p else original_key(p.stem)
+                if _files.get(key) == p:
+                    _files.pop(key, None)
         except OSError:  # being served right now (Windows locks open files)
             pass
 
@@ -938,10 +971,11 @@ def _touch(path: Path) -> Path:
 _why: dict[str, str] = {}
 _WHY_PATTERNS = (
     ("region", ("in your country", "not available in your region", "geo restrict", "geo-restrict")),
+    ("age", ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users")),
+    ("youtube", ("not a bot", "too many requests")),
     ("removed", ("private video", "video unavailable", "has been removed", "no longer available", "account associated",
                  "terminated", "copyright")),
-    ("age", ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users")),
-    ("youtube", ("not a bot", "429", "sign in", "403", "too many requests")),
+    ("youtube", ("sign in",)),
 )
 WHY_REASONS = ("region", "removed", "age", "youtube", "notfound", "busy")
 
@@ -949,7 +983,10 @@ WHY_REASONS = ("region", "removed", "age", "youtube", "notfound", "busy")
 def why_reason(e: Exception) -> str:
     """'region' | 'removed' | 'age' | 'youtube' | '' (nothing recognisable in the error)."""
     msg = str(e).lower()
-    return next((reason for reason, needles in _WHY_PATTERNS if any(n in msg for n in needles)), "")
+    for reason, needles in _WHY_PATTERNS:
+        if any(n in msg for n in needles):
+            return reason
+    return "youtube" if re.search(r"(?<![\w-])(?:403|429)(?![\w-])", msg) else ""
 
 
 def note_failure(vid: str, e: Exception | None = None) -> None:
@@ -962,6 +999,7 @@ def note_failure(vid: str, e: Exception | None = None) -> None:
 
 def note_busy(vid: str) -> None:
     _why[vid] = "busy"  # the next try may well work: said as such, not as a reason the track is gone
+    _trim(_why, 2000)
 
 
 def failure(vid: str) -> str:
@@ -1005,8 +1043,8 @@ def _retry_after(error):
 def _mark_if_blocked(vid, error, probe=False):
     global _yt_blocked_until, _yt_backoff
     delay = _retry_after(error)
-    msg = str(error).lower()
-    if not (probe or delay or any(word in msg for word in ('not a bot', '429', 'sign in', '403'))):
+    reason = why_reason(error)
+    if not delay and (reason in ("region", "removed", "age") or not (probe or reason == "youtube")):
         return
     now = time.time()
     for track in list(_block_hits):
@@ -1070,10 +1108,13 @@ def growing_file(vid: str):
     if not job or not job.started or _lite() or os.name == 'nt':
         return None
     try:
-        ext, length = (config.CACHE_DIR / f'{vid}.size').read_text().split()
+        key = original_key(vid)
+        if key != vid and not (config.CACHE_DIR / f'{key}.size').exists():
+            key = vid
+        ext, length = (config.CACHE_DIR / f'{key}.size').read_text().split()
         if ext not in ('.m4a', '.mp3') or not length.isdecimal() or (int(length) == 0 and ext != '.mp3'):
             return None
-        stream = (config.CACHE_DIR / f'{vid}{ext}.part').open('rb')
+        stream = (config.CACHE_DIR / f'{key}{ext}.part').open('rb')
         return stream, int(length), mime_for(ext[1:]), job.task
     except (OSError, ValueError):
         return None
@@ -1115,10 +1156,26 @@ async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Pat
 
 async def _fetch(vid: str) -> Path:
     try:
-        return await _fetch_audio(vid)
+        _why.pop(vid, None)
+        path = await _fetch_audio(vid)
+        _why.pop(vid, None)
+        return path
     except Exception:
         metrics.playback("failed")
         raise
+
+
+async def _download_original(vid: str) -> Path:
+    started = time.monotonic()
+    try:
+        return await _offload(_yt_download, vid)
+    except Exception as exc:
+        # Only retry brief transport failures. Never extend an already long wait or retry a refusal.
+        transient = re.search(r"timed out|connection reset|HTTP Error 50[0234]\b", str(exc), re.I)
+        if (not transient or _retry_after(exc) or why_reason(exc) or time.time() < _yt_blocked_until
+                or time.monotonic() - started > 10):
+            raise
+    return await _offload(_yt_download, vid)
 
 
 async def _fetch_audio(vid: str) -> Path:
@@ -1134,7 +1191,7 @@ async def _fetch_audio(vid: str) -> Path:
         probe = bool(_yt_blocked_until)
         _yt_probing = probe
         try:
-            result = await _offload(_yt_download, vid)
+            result = await _download_original(vid)
         except Exception as e:
             log.warning("YouTube download failed for %s: %s", vid, str(e)[:160])
             if probe or not _yt_blocked_until:
@@ -1145,20 +1202,31 @@ async def _fetch_audio(vid: str) -> Path:
         else:
             if probe:
                 _yt_blocked_until = _yt_backoff = 0
+                _retry_original.clear()
+            _retry_original.pop(vid, None)
             metrics.playback("youtube")
             return _keep(vid, result)
         finally:
             if probe:
                 _yt_probing = False
     # the same song elsewhere, looked for by what the server itself knows of it: never by what a client claimed
+    if not _yt_blocked_until:
+        _retry_original[vid] = time.time() + BLOCK_PAUSE
+        _trim(_retry_original, 2000)
+    if path := _cache_entry(vid):
+        metrics.playback("cache")
+        return _touch(path)
     path = await _fallback_audio(vid)
-    path = _keep(vid, path)
+    path = _keep(vid, path, fallback=True)
     metrics.playback("fallback")
     return path
 
 
 async def _fallback_audio(vid: str) -> Path:
     saved = await sources.remembered_match(vid)
+    current = _meta.get(vid)
+    if saved and current and not sources.same_recording(current, **saved[0]):
+        saved = None
     meta = saved[0] if saved else await track_meta(vid, trusted=True)
     if not meta or not meta.get("duration") or not sources.words(meta["artist"]):
         raise LookupError("missing recording identity")
@@ -1220,7 +1288,8 @@ async def play_file(vid: str, priority: int = PLAY, drop: bool = False) -> Path:
     lite = _lite()
     if not config.FFMPEG or (src.suffix in PLAYABLE and not lite):
         return src
-    dest = LITE_DIR / f"{vid}.m4a"
+    key = vid if is_fallback(vid, src) else original_key(vid)
+    dest = LITE_DIR / f"{key}.m4a"
     if dest.exists():
         return _touch(dest)
     async with encoders.take(priority, drop):
@@ -1327,10 +1396,12 @@ async def fx_file(vid: str, fx: str, priority: int = PLAY, drop: bool = False) -
     """The track slowed / sped up / with reverb, rendered once and kept in the cache."""
     if not config.FFMPEG or not FX_RE.match(fx):
         raise LookupError("fx unavailable")
-    dest = FX_DIR / f"{vid}.{fx}.m4a"
+    dest = FX_DIR / f"{original_key(vid)}.{fx}.m4a"
     if dest.exists():
         return _touch(dest)
     src = await ensure_file(vid, priority, drop)
+    if is_fallback(vid, src):
+        dest = FX_DIR / f"{vid}.{fx}.m4a"
     async with encoders.take(priority, drop):
         async with _locked(f"fx:{vid}:{fx}"):
             if not dest.exists():
@@ -1349,11 +1420,13 @@ async def save_file(vid: str) -> Path:
     phones are filling up at once, this is background work: playback goes first."""
     if not config.FFMPEG:
         return await ensure_file(vid)  # no encoder here: the original is still playable
-    dest = SAVE_DIR / f"{vid}.m4a"
+    dest = SAVE_DIR / f"{original_key(vid)}.m4a"
     if dest.exists():
         return _touch(dest)
     async with _save_slots:
         src = await ensure_file(vid, BG)
+        if is_fallback(vid, src):
+            dest = SAVE_DIR / f"{vid}.m4a"
         async with encoders.take(BG):
             async with _locked("save:" + vid):
                 if not dest.exists():
