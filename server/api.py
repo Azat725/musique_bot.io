@@ -17,7 +17,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, db, importer, lyrics, metrics, music, radio, sources, uploads, weblogin
+from . import auth, config, db, importer, lyrics, metrics, music, podcasts, radio, sources, uploads, weblogin
 
 log = logging.getLogger("musique.api")
 
@@ -62,7 +62,7 @@ send_track = None  # set by __main__: async (chat_id, track_id, lang) -> None
 
 # (requests per second, burst): far above what a person does in the app, far below what a script would
 LIMITS = {"search": (3, 20), "suggest": (8, 40), "prefetch": (2, 20), "lyrics": (3, 20), "import": (1 / 60, 3),
-          "send": (0.2, 6), "share": (0.5, 10), "shared": (1, 10)}
+          "send": (0.2, 6), "share": (0.5, 10), "shared": (1, 10), "podcasts": (0.5, 8)}
 _buckets: dict[tuple[int, str], tuple[float, float]] = {}
 
 
@@ -152,6 +152,37 @@ def _track(body: TrackBody) -> dict:
 @app.get("/api/health")
 async def health():
     return {"ok": True}
+
+
+class PodcastSearch(BaseModel):
+    q: str = Field(min_length=1, max_length=160)
+    country: str = Field(default="US", pattern="^(RU|US)$")
+
+
+class PodcastFeed(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+@app.post("/api/podcasts/search")
+async def search_podcasts(body: PodcastSearch, user=User):
+    _limit(user, "podcasts")
+    if not body.q.strip():
+        raise HTTPException(400, "missing query")
+    try:
+        return await podcasts.search(body.q.strip(), body.country)
+    except (music.Busy, TimeoutError, podcasts.InvalidFeed):
+        raise HTTPException(503, "podcast search unavailable", headers={"Retry-After": "15"})
+
+
+@app.post("/api/podcasts/feed")
+async def podcast_feed(body: PodcastFeed, user=User):
+    _limit(user, "podcasts")
+    try:
+        return await podcasts.load(body.url)
+    except podcasts.InvalidFeed:
+        raise HTTPException(400, "invalid public RSS feed")
+    except (music.Busy, TimeoutError):
+        raise HTTPException(503, "podcast feed unavailable", headers={"Retry-After": "5"})
 
 
 @app.get("/api/radio")
