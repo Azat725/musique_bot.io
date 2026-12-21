@@ -50,7 +50,10 @@ class Player extends EventTarget {
         this._prepareAhead();
       }
     });
-    a.addEventListener('pause', () => this._state());
+    a.addEventListener('pause', () => {
+      if (!a.error && a.paused) this._offlinePlaying = false;
+      this._state();
+    });
     a.addEventListener('waiting', () => { this.loading = true; this._state(); });
     a.addEventListener('canplay', () => { this.loading = false; this._state(); });
     a.addEventListener('timeupdate', () => this._emit('time'));
@@ -63,6 +66,7 @@ class Player extends EventTarget {
     a.addEventListener('error', () => {
       if (!this.current) return;
       if (this._standby) { this.loading = false; this._state(); return; } // a restored queue that cannot load yet: wait for play, never move on by itself
+      if (!navigator.onLine) { this._waitOnline(); return; }
       if (this.fx !== PLAIN && this._plainFor !== this.current.id) { // no rendering for it: play it as it is
         this._plainFor = this.current.id;
         this._reload();
@@ -73,6 +77,7 @@ class Player extends EventTarget {
       const track = this.current, seq = this._seq;
       api.why(track.id).then((r) => r.reason || '', () => 'server').then((reason) => {
         if (seq !== this._seq || track !== this.current) return; // the listener has moved on meanwhile
+        if (!navigator.onLine) { this._waitOnline(); return; }
         if (this._busyFor !== track.id) { this._busyFor = track.id; this._busyTries = 0; }
         if (reason === 'busy' && this._busyTries < 5) {
           this._busyTries += 1;
@@ -83,6 +88,7 @@ class Player extends EventTarget {
           return;
         }
         this.loading = false;
+        this._resume = null;
         this.errors += 1;
         this._emit('error', { track, reason });
         if (this.errors <= 3 && this.index < this.queue.length - 1) this._errTimer = setTimeout(() => this.next(true), 1200);
@@ -93,12 +99,17 @@ class Player extends EventTarget {
     // is not cut by the mute switch or the lock screen. Unsupported browsers simply skip it.
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     this._mediaSession();
-    onSettings(() => { if (this.current && this._fxFor(this.current) !== this.fx) this._reload(); });
+    window.addEventListener?.('offline', () => { this._offlinePlaying = this.playing; });
+    window.addEventListener?.('online', () => {
+      this._offlinePlaying = false;
+      if (this.current && this.playing && this.loading && !this._standby && (this._resume || !isSaved(this.current.id))) this._reload();
+    });
+    onSettings(() => { if (this.current && (!this._resume || navigator.onLine) && this._fxFor(this.current) !== this.fx) this._reload(); });
   }
 
   get current() { return this.queue[this.index] || null; }
-  get playing() { return !this.audio.paused; }
-  get time() { return this.audio.currentTime || 0; }
+  get playing() { return this._resume?.play ?? !this.audio.paused; }
+  get time() { return this._resume ? this._resume.time / this.rate : this.audio.currentTime || 0; }
   get duration() {
     const d = this.audio.duration;
     return Number.isFinite(d) && d > 0 ? d : (this.current?.duration || 0) / this.rate;
@@ -222,11 +233,19 @@ class Player extends EventTarget {
     return -1;
   }
 
-  /** The sound changed mid-track: load the new rendering and carry on from the same moment of the song. */
+  _waitOnline(time = this.time * this.rate) {
+    clearTimeout(this._errTimer);
+    this._resume = { time, play: this._resume?.play ?? !!(this.playing || this.loading || this._offlinePlaying) };
+    this.loading = this._resume.play;
+    this._state();
+  }
+
+  /** Keep position in song seconds across a network interruption or a change of rendering. */
   _reload() {
     const tr = this.current;
     if (!tr) return;
-    const songTime = this.time * this.rate, wasPlaying = this.playing || this.loading;
+    clearTimeout(this._errTimer);
+    this._resume ??= { time: this.time * this.rate, play: this.playing || this.loading };
     const fx = this._fxFor(tr);
     const seq = ++this._seq;
     this.fx = fx;
@@ -237,8 +256,10 @@ class Player extends EventTarget {
       const a = this.audio;
       a.addEventListener('loadedmetadata', () => {
         if (seq !== this._seq) return;
-        a.currentTime = Math.max(0, songTime / this.rate);
-        if (wasPlaying) a.play().catch(() => {});
+        const { time, play } = this._resume;
+        this._resume = null;
+        a.currentTime = Math.max(0, time / this.rate);
+        if (play) a.play().catch(() => { if (seq === this._seq) { this.loading = false; this._state(); } });
       }, { once: true });
       a.src = url;
     }).catch(() => { if (seq === this._seq) this.audio.dispatchEvent(new Event('error')); });
@@ -247,6 +268,14 @@ class Player extends EventTarget {
 
   toggle() {
     if (!this.current) return;
+    if (this._resume) {
+      this._resume.play = !this._resume.play;
+      this.loading = this._resume.play;
+      if (!this._resume.play) this.audio.pause();
+      else if (navigator.onLine) this._reload();
+      this._state();
+      return;
+    }
     if (this._standby) { // a restored queue: the first play
       this._standby = false;
       if (this.audio.error || !this.audio.src) { this._load(0); return; } // its file did not load: start the track properly
@@ -260,6 +289,7 @@ class Player extends EventTarget {
    *  to play it: paused, only the start of the file fetched. `time` is in the song's own seconds. */
   restore({ tracks, index, time = 0, shuffle = false, repeat = 'off' }) {
     if (!tracks?.length) return;
+    this._resume = null;
     this.queueSession++;
     clearTimeout(this._errTimer);
     this.queue = tracks.slice();
@@ -299,13 +329,16 @@ class Player extends EventTarget {
 
   prev() {
     if (!this.queue.length) return;
-    if (this.audio.currentTime > 3) { this.audio.currentTime = 0; return; }
+    if (this.time > 3) { this.seek(0); return; }
     this.index = this.index > 0 ? this.index - 1 : this.queue.length - 1;
     this._load(-1);
   }
 
   seek(sec) {
-    if (Number.isFinite(sec)) this.audio.currentTime = Math.max(0, Math.min(sec, this.duration - 0.5));
+    if (!Number.isFinite(sec)) return;
+    const time = Math.max(0, Math.min(sec, this.duration - 0.5));
+    if (this._resume) this._resume.time = time * this.rate;
+    else this.audio.currentTime = time;
   }
 
   toggleShuffle() {
@@ -340,24 +373,30 @@ class Player extends EventTarget {
   _load(dir) {
     let tr = this.current;
     if (!tr) return;
+    clearTimeout(this._errTimer);
+    this._resume = null;
+    this._standby = false;
+    const seq = ++this._seq;
     if (!navigator.onLine && !isSaved(tr.id)) { // no network: only what is saved on the phone can play
       const i = this._nearestSaved(dir < 0 ? -1 : 1);
       if (i === -1 || i === this.index) {
-        this.loading = false;
         this.audio.pause();
+        this.audio.removeAttribute('src');
+        this.audio.load();
+        this.fx = this._fxFor(tr);
+        this.loading = true;
+        this._waitOnline(0);
         this._emit('offline-miss');
         this._emit('track', { track: tr, dir });
+        this._updateMediaSession(tr);
         this._state();
         return;
       }
       this.index = i;
       tr = this.current;
     }
-    clearTimeout(this._errTimer); // a pending auto-skip must not override the user's choice
-    this._standby = false;
     this.loading = true;
     this.audio.preload = 'auto';
-    const seq = ++this._seq;
     if (api.usesBlob) this.audio.pause(); // the previous track must not keep playing while the next downloads
     const fx = this._fxFor(tr);
     this.fx = fx;
@@ -403,8 +442,8 @@ class Player extends EventTarget {
     const ms = navigator.mediaSession;
     if (!ms) return;
     const handlers = {
-      play: () => this.audio.play(),
-      pause: () => this.audio.pause(),
+      play: () => { if (!this.playing) this.toggle(); },
+      pause: () => { if (this.playing) this.toggle(); },
       previoustrack: () => this.prev(),
       nexttrack: () => this.next(),
       seekto: (e) => this.seek(e.seekTime),
