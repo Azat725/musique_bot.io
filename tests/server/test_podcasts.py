@@ -9,8 +9,8 @@ import httpx
 from server import api, config, podcasts
 
 RSS = b"""<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
-<title>Example &amp; Co.</title><itunes:author>The host</itunes:author>
-<item><title>Episode one</title><guid>1</guid><itunes:duration>1:02:03</itunes:duration>
+<title>Example &amp; Co.</title><image><url>https://example.org/cover.jpg</url></image><itunes:author>The host</itunes:author>
+<item><title>Episode one</title><itunes:image href="https://example.org/one.jpg"/><guid>1</guid><itunes:duration>1:02:03</itunes:duration>
 <enclosure url="https://cdn.example.org/1.mp4" type="video/mp4"/>
 <enclosure url="https://cdn.example.org/1.mp3" type="audio/mpeg"/></item>
 <item><title>Duplicate</title><guid>1</guid><enclosure url="https://cdn.example.org/1.mp3"/></item>
@@ -38,6 +38,7 @@ class PodcastTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((feed["title"], feed["author"]), ("Example & Co.", "The host"))
         self.assertEqual(len(feed["episodes"]), 2)
         first, second = feed["episodes"]
+        self.assertEqual((feed["cover"], first["cover"]), ("https://example.org/cover.jpg", "https://example.org/one.jpg"))
         self.assertEqual(first["duration"], 3723)
         self.assertTrue(first["video"].endswith(".mp4") and first["audio"].endswith(".mp3"))
         self.assertEqual(second["audio"], second["id"])

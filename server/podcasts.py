@@ -96,6 +96,15 @@ def _duration(text: str) -> int:
     return seconds
 
 
+def _cover(node) -> str:
+    for image in node.iterfind("{*}image"):
+        try:
+            return str(_url(image.get("href") or image.findtext("url", "")))
+        except InvalidFeed:
+            continue
+    return ""
+
+
 def _feed(body: bytes) -> dict:
     try:
         text = body.decode("utf-8-sig")
@@ -133,10 +142,12 @@ def _feed(body: bytes) -> dict:
         if guid in seen:
             continue
         seen.add(guid)
-        episodes.append({"id": guid, "title": name[:250], "duration": _duration(item.findtext("{*}duration", "")), **media})
+        episodes.append({"id": guid, "title": name[:250], "cover": _cover(item),
+                         "duration": _duration(item.findtext("{*}duration", "")), **media})
         if len(episodes) == MAX_EPISODES:
             break
-    return {"title": title[:250], "author": channel.findtext("{*}author", "").strip()[:160], "episodes": episodes}
+    return {"title": title[:250], "cover": _cover(channel),
+            "author": channel.findtext("{*}author", "").strip()[:160], "episodes": episodes}
 
 
 async def load(url: str, *, search=False) -> dict:
