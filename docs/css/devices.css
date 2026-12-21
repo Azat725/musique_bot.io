@@ -404,3 +404,6 @@ html[data-radio-night] .rx__glass::after { opacity: .45; }
   .fp .play-btn:hover { background: var(--accent-press); }
   .fp .device-hint { top: calc(var(--s6) * 3); }
 }
+@media (min-width: 900px) and (min-height: 521px) and (max-height: 720px) {
+  .fp:not(.is-bare) .device-hint { right: 52%; left: max(var(--s6), calc(50% - 560px)); }
+}
