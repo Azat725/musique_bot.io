@@ -40,6 +40,7 @@ function check() {
 /** iPhone ignores audio.volume (it is read-only there): it simply pauses. */
 function fadeOut() {
   clearInterval(ticker);
+  player.finishCrossfade();
   const a = player.audio;
   const start = a.volume;
   a.volume = start / 2;

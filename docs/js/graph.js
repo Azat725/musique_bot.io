@@ -28,7 +28,6 @@ function connect() {
   if (!Ctx) return false;
   try {
     ctx = new Ctx();
-    const src = ctx.createMediaElementSource(player.audio);
     filters = BANDS.map((b) => {
       const f = ctx.createBiquadFilter();
       f.type = b.type;
@@ -36,15 +35,17 @@ function connect() {
       if (b.type === 'peaking') f.Q.value = 1.1;
       return f;
     });
-    filters.reduce((prev, f) => prev.connect(f), src).connect(ctx.destination);
+    filters.reduce((prev, f) => prev.connect(f)).connect(ctx.destination);
+    for (const a of [player.audio, player.spare]) {
+      ctx.createMediaElementSource(a).connect(filters[0]);
+      a.addEventListener('play', wakeContext);
+      a.addEventListener('playing', wakeContext);
+    }
   } catch {
     filters = null;
     return false;
   }
   player.addEventListener('state', syncContext);
-  // the element says it is about to play before any sound comes out: wake the context right there
-  player.audio.addEventListener('play', wakeContext);
-  player.audio.addEventListener('playing', wakeContext);
   document.addEventListener('visibilitychange', () => { if (player.playing) wakeContext(); });
   syncContext();
   return true;

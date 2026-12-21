@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { heard, onSettings, phonoMode, radioMode, settings, updateSettings } from '../store.js';
 import { PLAYER_MODES } from '../devices/index.js';
 import { openControlPanel } from '../eq.js';
+import { player } from '../player.js';
 import { openSupport, showStories } from '../stories.js';
 import { openPresets } from '../customization.js';
 import { clearAll, offline, savingId, stopReason, usage } from '../offline.js';
@@ -95,6 +96,19 @@ function soundHint() {
   return sound ? `${sound} · ${eq}` : eq;
 }
 
+const fadeLabel = (n) => n ? t('idle_s', { n }) : t('sound_off');
+
+function crossfadeControl() {
+  if (!player.canCrossfade) return stacked(t('settings_crossfade'), t('crossfade_unavailable'), '');
+  const label = fadeLabel(settings.crossfade);
+  return `<label class="group__item group__item--stack">
+    <span class="group__text"><span class="group__name">${esc(t('settings_crossfade'))} · <span data-state="crossfade">${esc(label)}</span></span>
+    ${hint(t('crossfade_hint'), 'id="crossfade-hint"')}</span>
+    <input type="range" data-crossfade min="0" max="12" value="${settings.crossfade}" aria-label="${esc(t('settings_crossfade'))}"
+      aria-describedby="crossfade-hint" aria-valuetext="${esc(label)}" style="height:44px;accent-color:var(--accent)">
+  </label>`;
+}
+
 function offlineHint() {
   const { count, bytes } = usage();
   const parts = [count ? t('offline_usage', { mb: Math.max(1, Math.round(bytes / 1048576)) }) : t('offline_hint')];
@@ -129,6 +143,7 @@ function mainPage() {
       + row('alarm', t('alarm_title'), alarmHint(), '', 'data-state="alarm"')
       + (settings.playerMode === 'radio-car' ? toggle('radioRain', t('radio_rain'), t('radio_rain_hint')) + toggle('radioRoad', t('radio_road'), t('radio_road_hint')) : '')) : ''}
     ${group(t('settings_sound'), row('panel', t('panel_title'), soundHint(), '', 'data-state="panel"')
+      + (radioMode() || phonoMode() ? '' : crossfadeControl())
       + (settings.playerMode === 'cd' || phonoMode() ? '' : stacked(t('settings_noise'), t('settings_noise_hint'),
         segmented('vinylNoise', [['0', t('noise_off')], ['4', t('noise_vlow')], ['1', t('noise_low')], ['2', t('noise_mid')], ['3', t('noise_high')]], String(settings.vinylNoise || 0))))
       + toggle('sounds', t('settings_sounds'), t('settings_sounds_hint')))}
@@ -175,8 +190,18 @@ export async function render(params = {}, nav) {
     strip.addEventListener('scroll', () => { playerScroll = strip.scrollLeft; }, { passive: true });
   }
 
+  const fade = $('[data-crossfade]');
+  function showFade(n) {
+    const label = fadeLabel(n);
+    setState('crossfade', label);
+    fade.setAttribute('aria-valuetext', label);
+  }
+  fade?.addEventListener('input', () => showFade(fade.valueAsNumber));
+  fade?.addEventListener('change', () => updateSettings({ crossfade: fade.valueAsNumber }));
+
   // keep what another place changed (the control panel, the player's menu, another device) in sight
   const sync = () => {
+    if (fade) { fade.value = settings.crossfade; showFade(settings.crossfade); }
     root.querySelectorAll('[data-toggle]').forEach((input) => { input.checked = !!settings[input.dataset.toggle]; });
     root.querySelectorAll('.segmented[data-name]').forEach((seg) => {
       const v = String(settings[seg.dataset.name] ?? '');

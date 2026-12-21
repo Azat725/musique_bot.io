@@ -15,9 +15,13 @@ class Player extends EventTarget {
   constructor() {
     super();
     this.audio = new Audio();
-    this.audio.preload = 'auto';
-    // CORS mode: the equalizer can only process audio fetched this way (the server allows any origin)
-    if (!api.usesBlob) this.audio.crossOrigin = 'anonymous';
+    this.spare = new Audio();
+    // Some WebViews ignore volume changes. Never start two full-volume songs there.
+    try {
+      this.spare.volume = 0;
+      this.canCrossfade = this.spare.volume === 0;
+      this.spare.volume = 1;
+    } catch { this.canCrossfade = false; }
     this.queue = [];
     this.queueSession = 0;
     this.original = null; // queue order before shuffle
@@ -37,8 +41,30 @@ class Player extends EventTarget {
     this._lastState = '';
     this.stopAfter = false; // sleep timer "end of track": stop instead of moving on
 
-    const a = this.audio;
-    a.addEventListener('playing', () => {
+    this._listen(this.audio);
+    this._listen(this.spare);
+    // WebKit (iOS 16.4+): declare this page a music player, so the audio is not treated as ambient and
+    // is not cut by the mute switch or the lock screen. Unsupported browsers simply skip it.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    this._mediaSession();
+    window.addEventListener?.('offline', () => { this._offlinePlaying = this.playing; });
+    window.addEventListener?.('online', () => {
+      this._offlinePlaying = false;
+      if (this.current && this.playing && this.loading && !this._standby && (this._resume || !isSaved(this.current.id))) this._reload();
+    });
+    onSettings(() => {
+      if (!this._fadeSeconds()) this.finishCrossfade();
+      if (this.current && (!this._resume || navigator.onLine) && this._fxFor(this.current) !== this.fx) this._reload();
+    });
+  }
+
+  _listen(a) {
+    a.preload = 'auto';
+    if (!api.usesBlob) a.crossOrigin = 'anonymous';
+    const on = (type, fn) => a.addEventListener(type, () => { if (this.audio === a) fn(); });
+    on('playing', () => {
+      if (a.paused) return;
+      this._startFade();
       this.loading = false;
       this.errors = 0;
       this._state();
@@ -50,20 +76,23 @@ class Player extends EventTarget {
         this._prepareAhead();
       }
     });
-    a.addEventListener('pause', () => {
+    on('pause', () => {
+      if (a.paused) this.finishCrossfade();
       if (!a.error && a.paused) this._offlinePlaying = false;
       this._state();
     });
-    a.addEventListener('waiting', () => { this.loading = true; this._state(); });
-    a.addEventListener('canplay', () => { this.loading = false; this._state(); });
-    a.addEventListener('timeupdate', () => this._emit('time'));
-    a.addEventListener('durationchange', () => this._emit('time'));
-    a.addEventListener('ended', () => {
+    on('waiting', () => { this.loading = true; this._state(); });
+    on('canplay', () => { this.loading = false; this._state(); });
+    on('timeupdate', () => { this._emit('time'); this._checkFade(); });
+    on('seeking', () => this.finishCrossfade());
+    on('durationchange', () => this._emit('time'));
+    on('ended', () => {
       if (this.stopAfter) { this.stopAfter = false; this._emit('stopped'); this._state(); return; }
       if (this.repeat === 'one') { a.currentTime = 0; a.play(); return; }
       this.next(true);
     });
-    a.addEventListener('error', () => {
+    on('error', () => {
+      this.finishCrossfade();
       if (!this.current) return;
       if (this._standby) { this.loading = false; this._state(); return; } // a restored queue that cannot load yet: wait for play, never move on by itself
       if (!navigator.onLine) { this._waitOnline(); return; }
@@ -95,16 +124,6 @@ class Player extends EventTarget {
         else this._state();
       });
     });
-    // WebKit (iOS 16.4+): declare this page a music player, so the audio is not treated as ambient and
-    // is not cut by the mute switch or the lock screen. Unsupported browsers simply skip it.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
-    this._mediaSession();
-    window.addEventListener?.('offline', () => { this._offlinePlaying = this.playing; });
-    window.addEventListener?.('online', () => {
-      this._offlinePlaying = false;
-      if (this.current && this.playing && this.loading && !this._standby && (this._resume || !isSaved(this.current.id))) this._reload();
-    });
-    onSettings(() => { if (this.current && (!this._resume || navigator.onLine) && this._fxFor(this.current) !== this.fx) this._reload(); });
   }
 
   get current() { return this.queue[this.index] || null; }
@@ -223,6 +242,60 @@ class Player extends EventTarget {
     }
   }
 
+  _fadeSeconds() {
+    return this.canCrossfade && !radioMode() && !phonoMode() ? settings.crossfade || 0 : 0;
+  }
+
+  /** Fetch only the immediate successor into the spare element, close to the end of the song. */
+  _checkFade() {
+    const seconds = this._fadeSeconds(), a = this.audio;
+    if (!seconds || this._fade || this._resume || a.paused || a.seeking || this.loading || this.stopAfter || this.repeat === 'one') return;
+    const left = a.duration - a.currentTime;
+    if (!Number.isFinite(left) || left <= 0 || left > seconds + 12 || a.volume !== (this.baseVolume ?? 1)) return;
+    const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
+    if (!track || track.id === this.current?.id || (!navigator.onLine && !isSaved(track.id))) return;
+    const fx = this._fxFor(track);
+    if (this._warm?.track !== track || this._warm.fx !== fx) {
+      const warm = this._warm = { track, fx };
+      this._audioUrl(track.id, fx).then(url => {
+        if (this._warm !== warm) return;
+        this.spare.src = url;
+        warm.loaded = true;
+      }).catch(() => {}); // ordinary playback retries when the current song ends
+      return;
+    }
+    if (this._warm.loaded && this.spare.readyState >= 3 && !this.spare.error &&
+        left <= Math.min(seconds, a.duration / 2, this.spare.duration / 2)) this.next(true);
+  }
+
+  _startFade() {
+    const fade = this._fade;
+    if (!fade || fade.timer) return;
+    const a = this.audio, old = this.spare;
+    const seconds = Math.min(fade.seconds, old.duration - old.currentTime, a.duration / 2);
+    if (!(seconds > 0)) { this.finishCrossfade(); return; }
+    clearTimeout(fade.timeout);
+    // Equal-power curves avoid a dip halfway through. Follow the song clock even in a background tab.
+    fade.timer = setInterval(() => {
+      if (a.paused || old.paused || a.currentTime >= seconds || a.volume !== fade.volume) { this.finishCrossfade(); return; }
+      const angle = a.currentTime / seconds * Math.PI / 2;
+      old.volume = Math.cos(angle) * fade.base;
+      a.volume = Math.sin(angle) * fade.base;
+      fade.volume = a.volume;
+    }, 40);
+  }
+
+  finishCrossfade() {
+    const fade = this._fade;
+    if (!fade) return;
+    this._fade = null;
+    clearTimeout(fade.timeout);
+    clearInterval(fade.timer);
+    this.spare.pause();
+    this.spare.volume = 1;
+    if (this.audio.volume === fade.volume) this.audio.volume = this.baseVolume ?? 1;
+  }
+
   /** Index of the nearest saved track from the current one in `step` direction (wrapping round), or -1. */
   _nearestSaved(step) {
     const n = this.queue.length;
@@ -244,6 +317,8 @@ class Player extends EventTarget {
   _reload() {
     const tr = this.current;
     if (!tr) return;
+    this.finishCrossfade();
+    this._warm = null;
     clearTimeout(this._errTimer);
     this._resume ??= { time: this.time * this.rate, play: this.playing || this.loading };
     const fx = this._fxFor(tr);
@@ -268,6 +343,7 @@ class Player extends EventTarget {
 
   toggle() {
     if (!this.current) return;
+    this.finishCrossfade();
     if (this._resume) {
       this._resume.play = !this._resume.play;
       this.loading = this._resume.play;
@@ -289,6 +365,8 @@ class Player extends EventTarget {
    *  to play it: paused, only the start of the file fetched. `time` is in the song's own seconds. */
   restore({ tracks, index, time = 0, shuffle = false, repeat = 'off' }) {
     if (!tracks?.length) return;
+    this.finishCrossfade();
+    this._warm = null;
     this._resume = null;
     this.queueSession++;
     clearTimeout(this._errTimer);
@@ -336,6 +414,7 @@ class Player extends EventTarget {
 
   seek(sec) {
     if (!Number.isFinite(sec)) return;
+    this.finishCrossfade();
     const time = Math.max(0, Math.min(sec, this.duration - 0.5));
     if (this._resume) this._resume.time = time * this.rate;
     else this.audio.currentTime = time;
@@ -373,6 +452,9 @@ class Player extends EventTarget {
   _load(dir) {
     let tr = this.current;
     if (!tr) return;
+    this.finishCrossfade();
+    const warm = this._warm;
+    this._warm = null;
     clearTimeout(this._errTimer);
     this._resume = null;
     this._standby = false;
@@ -395,16 +477,26 @@ class Player extends EventTarget {
       this.index = i;
       tr = this.current;
     }
+    const fx = this._fxFor(tr);
+    const ready = warm?.loaded && warm.track === tr && warm.fx === fx && !this.spare.error;
+    const seconds = this._fadeSeconds();
+    if (seconds && !this.loading && !this.audio.paused && this.audio.volume === (this.baseVolume ?? 1) &&
+        !this.stopAfter && this._logged !== tr.id && (!api.usesBlob || ready)) {
+      [this.audio, this.spare] = [this.spare, this.audio];
+      this.audio.volume = 0;
+      this._fade = { seconds, base: this.spare.volume, volume: 0, timeout: setTimeout(() => this.finishCrossfade(), 4000) };
+    } else this.audio.pause();
     this.loading = true;
     this.audio.preload = 'auto';
-    if (api.usesBlob) this.audio.pause(); // the previous track must not keep playing while the next downloads
-    const fx = this._fxFor(tr);
     this.fx = fx;
-    this._audioUrl(tr.id, fx).then((url) => {
+    const source = ready && this._fade ? Promise.resolve(null) : this._audioUrl(tr.id, fx);
+    source.then((url) => {
       if (seq !== this._seq) return; // the user already moved on
-      this.audio.src = url;
+      if (url) this.audio.src = url;
       this.audio.play().catch((err) => {
-        if (seq === this._seq && err?.name === 'NotAllowedError') { this.loading = false; this._state(); }
+        if (seq !== this._seq) return;
+        this.finishCrossfade();
+        if (err?.name === 'NotAllowedError') { this.loading = false; this._state(); }
       });
     }).catch(() => {
       if (seq === this._seq) this.audio.dispatchEvent(new Event('error'));

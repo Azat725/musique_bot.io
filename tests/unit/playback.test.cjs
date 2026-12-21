@@ -6,11 +6,15 @@ const fs = require('node:fs');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const tracks = ['a', 'b', 'c'].map(id => ({ id, duration: 90 }));
 
-async function start(patch = {}) {
+async function start(patch = {}, fixedVolume = false) {
   const settings = { playerMode: 'record', speed: 'normal', reverb: 'off', ...patch };
   const window = new EventTarget(), navigator = { onLine: true }, history = [];
   class Audio extends EventTarget {
     paused = true; volume = 1; currentTime = 0; duration = 90; readyState = 4;
+    constructor() {
+      super();
+      if (fixedVolume) Object.defineProperty(this, 'volume', { get: () => 1, set() {} });
+    }
     set src(value) { this.url = value; this.currentTime = 0; this.error = null; this.paused = true; }
     get src() { return this.url; }
     removeAttribute() { this.src = ''; }
@@ -70,4 +74,90 @@ test('pausing or choosing another song cancels a pending network restart', async
   player.audio.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(player.audio.src, 'c');
   assert.deepEqual(history, ['a', 'c']);
+});
+
+test('preloading is silent and a queued transition uses both songs until pause', async () => {
+  const { player, history } = await start({ crossfade: 4 });
+  const old = player.audio, incoming = player.spare;
+  old.currentTime = 80;
+  old.dispatchEvent(new Event('timeupdate'));
+  await flush();
+  assert.equal(incoming.src, 'b');
+  assert.equal(incoming.paused, true);
+  assert.deepEqual(history, ['a']);
+  old.currentTime = 86;
+  old.dispatchEvent(new Event('timeupdate'));
+  await flush();
+  assert.equal(player.audio, incoming);
+  assert.equal(incoming.volume, 0);
+  assert.equal(old.paused, false);
+  old.dispatchEvent(new Event('ended'));
+  assert.deepEqual(history, ['a', 'b']);
+  player.toggle();
+  assert.ok(old.paused && incoming.paused);
+  assert.equal(incoming.volume, 1);
+});
+
+test('manual skips, seeking and rapid changes leave only the selected song audible', async () => {
+  const { player, history } = await start({ crossfade: 4 });
+  player.next();
+  await flush();
+  assert.equal(player.spare.paused, false);
+  player.seek(3);
+  assert.equal(player.spare.paused, true);
+  assert.equal(player.audio.volume, 1);
+  player.next();
+  player.next();
+  await flush();
+  assert.equal(player.audio.src, 'a');
+  assert.deepEqual(history, ['a', 'b', 'a']);
+  assert.equal(player.spare.paused, true);
+  assert.equal(player.audio.volume, 1);
+});
+
+test('radio, cylinders, repeat-one, sleep and zero seconds keep ordinary endings', async () => {
+  for (const patch of [{ playerMode: 'radio-car' }, { playerMode: 'phonograph' }, { crossfade: 0 }, { repeat: 'one' }, { stopAfter: true }]) {
+    const { player } = await start({ crossfade: 4, ...patch });
+    if (patch.repeat) player.repeat = patch.repeat;
+    if (patch.stopAfter) player.stopAfter = true;
+    for (const time of [81, 88]) {
+      player.audio.currentTime = time;
+      player.audio.dispatchEvent(new Event('timeupdate'));
+      await flush();
+    }
+    assert.equal(player.current.id, 'a');
+    assert.equal(player.spare.src, undefined);
+  }
+});
+
+test('a browser with fixed media volume never plays two songs at full volume', async () => {
+  const { player } = await start({ crossfade: 4 }, true);
+  const first = player.audio;
+  assert.equal(player.canCrossfade, false);
+  player.next();
+  await flush();
+  assert.equal(player.audio, first);
+  assert.equal(player.audio.src, 'b');
+  assert.equal(player.spare.paused, true);
+});
+
+test('a shuffled or edited queue cannot promote the wrong preloaded song', async () => {
+  const { player } = await start({ crossfade: 4 });
+  player.audio.currentTime = 83;
+  player.audio.dispatchEvent(new Event('timeupdate'));
+  await flush();
+  assert.equal(player.spare.src, 'b');
+  player.move(2, 1);
+  player.audio.currentTime = 87;
+  player.audio.dispatchEvent(new Event('timeupdate'));
+  await flush();
+  assert.equal(player.spare.src, 'c');
+  player.spare.readyState = 1;
+  player.audio.dispatchEvent(new Event('timeupdate'));
+  assert.equal(player.current.id, 'a');
+  player.spare.readyState = 4;
+  player.audio.dispatchEvent(new Event('timeupdate'));
+  await flush();
+  assert.equal(player.audio.src, 'c');
+  player.toggle();
 });

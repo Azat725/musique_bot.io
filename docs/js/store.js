@@ -14,6 +14,7 @@ const tgLang = tg?.initDataUnsafe?.user?.language_code || navigator.language || 
 // themes that were renamed or removed: whoever had them is moved to the new name (or to the classic look)
 const RENAMED_THEMES = { oldmoney: 'richesse', sky: 'classic' };
 function migrate() {
+  if (!Number.isInteger(settings.crossfade) || settings.crossfade < 0 || settings.crossfade > 12) settings.crossfade = 4;
   const next = RENAMED_THEMES[settings.colorTheme];
   if (next) settings.colorTheme = next;
   // light and dark came to every colour theme: until then Auto / Light / Dark did nothing for them, so whoever has one
@@ -61,6 +62,7 @@ export const settings = {
   sleeve: true, // a track heard for the first time comes out of its sleeve
   speed: 'normal', // 'slow' 0.85×, 'normal' 33⅓ rpm, 'fast' 45 rpm 1.35×: the record spins and plays at that pace, pitch following
   reverb: 'off', // 'room' | 'hall'; with a slowed record this is the slowed + reverb sound
+  crossfade: 4, // overlap in seconds, 0 disables it
   offlineLikes: false, // favourites are downloaded to the phone and play without a network (offline.js)
   downloadsPaused: false,
   firstUse: 0, // when Musique was first opened (ms): two weeks later the one-time "support the author" page may come (stories.js)
