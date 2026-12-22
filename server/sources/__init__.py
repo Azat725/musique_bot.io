@@ -5,6 +5,7 @@ download(ref, dest_base) -> Path (blocking, run in a thread). Track ids are "<pr
 the provider's own reference (a URL, an item path) is kept in the `sources` table.
 """
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import re
@@ -44,8 +45,8 @@ def _key(track: dict) -> str:
     return re.sub(r"[^\w]+", " ", f"{track['artist']} {track['title']}".lower()).strip()
 
 
-_VERSION = re.compile(r"\b(?:cover(?:ed by)?|tribute|karaoke|nightcore|slowed|sped[ -]?up|remix|reverb|8d|"
-                      r"кавер\w*|перепев\w*|караоке|ремикс\w*|ускоренн\w*|замедленн\w*)\b|"
+_VERSION = re.compile(r"\b(?:cover(?:ed by)?|tribute|karaoke|nightcore|slowed|sped[ -]?up|speed[ -]?up|re[ -]?recorded|remix|reverb|8d|"
+                      r"кавер\w*|перепев\w*|караоке|ремикс\w*|ускор[её]нн\w*|замедл[её]нн\w*)\b|"
                       r"(?:[(\[]|\s[-–—]\s)\s*(?:live|acoustic|demo|instrumental|концерт\w*|акустик\w*)\b", re.I)
 
 
@@ -143,8 +144,9 @@ async def remember_match(vid, meta, provider, ref):
     await db.save_sources([("fallback:" + vid, json.dumps([identity, provider, ref]))])
 
 
-async def find_audio(meta: dict, cache_dir: Path, vid: str, skip=None):
-    """Search concurrently, download only one strictly matching recording at a time."""
+@asynccontextmanager
+async def backup_search(meta: dict):
+    """Overlap metadata lookups with SoundCloud without competing writes to the audio cache."""
     query = f"{meta['artist']} {meta['title']}"
     async with httpx.AsyncClient(headers=HEADERS, timeout=SEARCH_TIMEOUT, follow_redirects=True) as client:
         async def lookup(provider):
@@ -155,23 +157,28 @@ async def find_audio(meta: dict, cache_dir: Path, vid: str, skip=None):
                 log.info("%s fallback search failed: %s", provider.NAME, str(exc)[:120])
                 return provider, []
 
-        tasks = [asyncio.create_task(lookup(provider)) for provider in active()]
+        # Bandcamp autocomplete never supplies duration, so it cannot pass same_recording.
+        tasks = [asyncio.create_task(lookup(provider)) for provider in active() if provider is not bandcamp]
         try:
-            for task in asyncio.as_completed(tasks):
-                provider, rows = await task
-                for track, ref in rows:
-                    if (provider.PREFIX, ref) == skip or not same_recording(
-                            meta, track['artist'], track['title'], track['duration']):
-                        continue
-                    try:
-                        path = await asyncio.to_thread(provider.download, ref, cache_dir / vid)
-                        return path, provider.PREFIX, ref
-                    except Exception as exc:
-                        log.info("%s fallback download failed: %s", provider.NAME, str(exc)[:120])
+            yield tasks
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def find_audio(meta: dict, cache_dir: Path, vid: str, searches, skip=None):
+    for task in asyncio.as_completed(searches):
+        provider, rows = await task
+        for track, ref in rows:
+            if (provider.PREFIX, ref) == skip or not same_recording(
+                    meta, track['artist'], track['title'], track['duration']):
+                continue
+            try:
+                path = await asyncio.to_thread(provider.download, ref, cache_dir / vid)
+                return path, provider.PREFIX, ref
+            except Exception as exc:
+                log.info("%s fallback download failed: %s", provider.NAME, str(exc)[:120])
     raise LookupError("no match on other sources")
 
 

@@ -20,6 +20,45 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.original = self.cache / f"yt-{self.vid}.m4a"
         self.backup = self.cache / f"{self.vid}.m4a"
 
+    async def test_listener_disconnect_during_failed_download(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def fail(vid):
+            started.set()
+            await release.wait()
+            raise LookupError("no match on other sources")
+
+        with patch.object(music, "_fetch", fail):
+            listener = asyncio.create_task(music.ensure_file(self.vid))
+            await asyncio.wait_for(started.wait(), 2)
+            listener.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await listener
+            with self.assertLogs(music.log, "INFO") as logs:
+                release.set()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            self.assertNotIn(self.vid, music._downloads)
+            self.assertIn("Unattended download failed", " ".join(logs.output))
+
+    async def test_failed_prefetch_never_blocks_play(self):
+        with (patch.dict(music._prefetch_misses, clear=True),
+              patch.object(music, "_fetch", side_effect=[LookupError(), self.original]) as fetch):
+            await music.prefetch(self.vid)
+            await music.prefetch(self.vid)
+            self.assertEqual(fetch.await_count, 1)
+            self.assertEqual(await music.ensure_file(self.vid), self.original)
+
+    def test_prune_prefers_original_over_newer_render(self):
+        self.original.write_bytes(b"abcd")
+        render = self.cache / "fx" / "song.mp3"
+        render.parent.mkdir()
+        render.write_bytes(b"abcd")
+        with patch.object(config, "CACHE_LIMIT_BYTES", 4):
+            music._prune_cache()
+        self.assertTrue(self.original.exists())
+        self.assertFalse(render.exists())
+
     async def test_cached_fallback_does_not_pin_playback_after_recovery(self):
         self.backup.write_bytes(b"backup")
         music._yt_blocked_until = 100

@@ -904,7 +904,9 @@ def _prune_cache() -> None:
             try:
                 if p.is_file():
                     st = p.stat()
-                    files.append((st.st_mtime, st.st_size, p))
+                    # Keep original audio longer than disposable effects and alternate encodings.
+                    original = p.parent == config.CACHE_DIR and not is_fallback(p.stem, p)
+                    files.append((st.st_mtime + (86400 if original else 0), st.st_size, p))
             except OSError:  # gone between the listing and the look at it
                 pass
     files.sort()
@@ -1082,6 +1084,17 @@ class _Download:
     def __init__(self, vid: str, priority: int, drop: bool):
         self.vid, self.ticket, self.drop, self.waiting = vid, Ticket(priority), drop, 0
         self.task = asyncio.create_task(self._run())
+        self.task.add_done_callback(self._finished)
+
+    def _finished(self, task: asyncio.Task) -> None:
+        if _downloads.get(self.vid) is self:
+            del _downloads[self.vid]
+        # A disconnected listener can leave a shielded download without an awaiter.
+        # Reading the exception here preserves it for everyone still awaiting the task.
+        if not task.cancelled():
+            error = task.exception()
+            if error and not self.waiting:
+                log.info("Unattended download failed for %s: %s", self.vid, str(error)[:120])
 
     async def _run(self) -> Path:
         async with downloads.take(self.ticket, self.drop):
@@ -1134,7 +1147,6 @@ async def ensure_file(vid: str, priority: int = PLAY, drop: bool = False) -> Pat
     job = _downloads.get(vid)
     if job is None:
         job = _downloads[vid] = _Download(vid, priority, drop)
-        job.task.add_done_callback(lambda _t, j=job: _downloads.pop(vid, None) if _downloads.get(vid) is j else None)
     job.ticket.promote(priority)
     job.waiting += 1
     try:
@@ -1225,7 +1237,7 @@ async def _fetch_audio(vid: str) -> Path:
 async def _fallback_audio(vid: str) -> Path:
     saved = await sources.remembered_match(vid)
     current = _meta.get(vid)
-    if saved and current and not sources.same_recording(current, **saved[0]):
+    if saved and not sources.same_recording(current or saved[0], **saved[0]):
         saved = None
     meta = saved[0] if saved else await track_meta(vid, trusted=True)
     if not meta or not meta.get("duration") or not sources.words(meta["artist"]):
@@ -1243,12 +1255,14 @@ async def _fallback_audio(vid: str) -> Path:
                 return await asyncio.to_thread(module.download, ref, config.CACHE_DIR / vid)
         except Exception as exc:
             log.info("Saved fallback failed for %s: %s", vid, str(exc)[:120])
-    try:
-        path, ref = await _offload(_sc_download, vid, meta, None, skip[1] if skip and skip[0] == "sc" else None)
-        provider = "sc"
-    except Exception as exc:
-        log.warning("SoundCloud failed for %s: %s", vid, str(exc)[:160])
-        path, provider, ref = await sources.find_audio(meta, config.CACHE_DIR, vid, skip)
+    async with sources.backup_search(meta) as searches:
+        try:
+            excluded = skip[1] if skip and skip[0] == "sc" else None
+            path, ref = await _offload(_sc_download, vid, meta, None, excluded)
+            provider = "sc"
+        except Exception as exc:
+            log.info("SoundCloud failed for %s: %s", vid, str(exc)[:160])
+            path, provider, ref = await sources.find_audio(meta, config.CACHE_DIR, vid, searches, skip)
     await sources.remember_match(vid, meta, provider, ref)
     return path
 
@@ -1435,11 +1449,19 @@ async def save_file(vid: str) -> Path:
     return dest
 
 
+_prefetch_misses: dict[str, float] = {}
+
+
 async def prefetch(vid: str, fx: str = "", ahead: int = 1) -> None:
-    """Have an upcoming track ready before it is asked for. The very next one waits its turn after whatever someone
-    is starting right now; those two or three places ahead are background work, dropped when the line is long."""
-    priority, drop = (NEXT, False) if ahead <= 1 else (BG, True)
+    """Reserve downloads for playback. Only speculative work observes the miss cooldown."""
+    if ahead > 1 or _prefetch_misses.get(vid, 0) > time.monotonic():
+        return
+    priority, drop = BG, True
     try:
+        if (not fx or fx == "normal-off") and not _lite():
+            cached = _cached_file(vid)
+            if cached and cached.suffix in PLAYABLE:
+                return
         if fx and fx != "normal-off":
             await fx_file(vid, fx, priority, drop)
         else:
@@ -1447,4 +1469,6 @@ async def prefetch(vid: str, fx: str = "", ahead: int = 1) -> None:
     except Busy:
         pass
     except Exception as e:
+        _prefetch_misses[vid] = time.monotonic() + 120
+        _trim(_prefetch_misses, 2000)
         log.info("prefetch failed for %s: %s", vid, str(e)[:120])
