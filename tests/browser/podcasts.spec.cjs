@@ -38,7 +38,7 @@ async function boot(page, lang, theme) {
         '/api/guest': { session: 'test' }, '/api/me': { user: { id: -1, kind: 'guest' }, token: 'test' },
         '/api/home': { recent: [], genres: [] }, '/api/recommend': { tracks: [] }, '/api/likes': { tracks: [] },
         '/api/history/ids': { ids: [] }, '/api/state': { settings: null, queue: null },
-        '/api/podcasts/search': { shows: [show] },
+        '/api/playlists': { playlists: [] }, '/api/podcasts/search': { shows: [show] },
         '/api/podcasts/feed': { ...show, episodes, cover: 'https://media.example.org/cover.svg' },
       }[url.pathname] || {};
       return route.fulfill({ json });
@@ -145,6 +145,7 @@ test('open publisher videos by title even when the podcast directory fails', asy
   await page.locator('[data-yt-video]').click();
   await page.locator('.pod-youtube iframe').evaluate(el => el.dataset.original = 'yes');
   await page.locator('[data-tab="library"]').click();
+  await expect(page.locator('[data-go="likes"]')).toBeVisible();
   await expect(page.locator('.pod-youtube.is-docked iframe')).toHaveAttribute('data-original','yes');
   await page.locator('[data-expand]').click();
   await expect(page.locator('.pod-youtube:not(.is-docked) iframe')).toHaveAttribute('data-original','yes');
