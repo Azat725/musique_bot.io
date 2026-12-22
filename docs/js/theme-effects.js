@@ -39,6 +39,7 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.(surfaces);
   if (!button || button.disabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const theme = document.documentElement.dataset.theme;
+  if (theme !== 'winter' && !button.matches('.side-b__play,.play-btn')) return;
   const rect = button.getBoundingClientRect();
   if (theme === 'winter') {
     if (document.getElementById('winter-snow')) scatter(button, rect);
@@ -49,12 +50,12 @@ document.addEventListener('click', event => {
   mark.setAttribute('aria-hidden', 'true');
   mark.setAttribute('viewBox', '0 0 40 32');
   mark.classList.add('theme-mark');
-  mark.style.left = Math.max(12, Math.min(innerWidth - 52, rect.left + rect.width / 2 - 20)) + 'px';
-  mark.style.top = (rect.top < 52 ? rect.bottom + 5 : rect.top - 37) + 'px';
+  mark.style.left = Math.max(12, Math.min(innerWidth - 34, rect.left + rect.width / 2 - 11)) + 'px';
+  mark.style.top = (rect.top < 30 ? rect.bottom + 4 : rect.top - 22) + 'px';
   mark.style.setProperty('--from', from);
   mark.style.setProperty('--to', to);
   mark.innerHTML = `<path d="${path}"/>`;
   document.querySelector('.theme-mark')?.remove();
   document.body.append(mark);
-  setTimeout(() => mark.remove(), 650);
+  setTimeout(() => mark.remove(), 450);
 }, true);

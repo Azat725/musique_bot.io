@@ -655,7 +655,12 @@ test('each non-seasonal theme has a distinct tap illustration', async ({page}) =
     const { updateSettings } = await import('/js/store.js');
     return Object.keys(THEMES).filter(id => id !== 'winter').map(colorTheme => {
       updateSettings({colorTheme});
+      document.querySelector('.theme-mark')?.remove();
       document.querySelector('.nav__item').click();
+      if (document.querySelector('.theme-mark')) throw Error('navigation should stay quiet');
+      const play = document.querySelector('.side-b__play');
+      play.addEventListener('click', e => e.stopImmediatePropagation(), {capture:true,once:true});
+      play.click();
       return document.querySelector('.theme-mark path')?.getAttribute('d');
     });
   });

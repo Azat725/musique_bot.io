@@ -1019,6 +1019,6 @@ body.has-mini.player-open .toast, body.player-open .toast {
 .snow-bit, .theme-mark { position: fixed; z-index: 52; pointer-events: none; }
 .snow-bit { width: 7px; height: 5px; background: var(--white); border-radius: 60%; animation: snow-drop ease-in forwards; }
 @keyframes snow-drop { to { transform: translate(var(--drift),82px) rotate(230deg); opacity: 0; } }
-.theme-mark { width: 40px; height: 32px; stroke: var(--accent-text); stroke-width: 1.8; stroke-linejoin: round;
-  stroke-linecap: round; fill: none; filter: drop-shadow(0 1px 1px var(--bg)); animation: ink-mark .6s ease-out forwards; }
-@keyframes ink-mark { from { transform: var(--from); opacity: 0; } 24%,52% { opacity: 1; } to { transform: var(--to); opacity: 0; } }
+.theme-mark { width: 22px; height: 18px; stroke: var(--accent-text); stroke-width: 1.8; stroke-linejoin: round;
+  stroke-linecap: round; fill: none; animation: ink-mark .4s ease-out forwards; }
+@keyframes ink-mark { from { transform: var(--from); opacity: 0; } 24%,52% { opacity: .55; } to { transform: var(--to); opacity: 0; } }
