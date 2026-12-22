@@ -1,4 +1,4 @@
-"""Music outside YouTube Music: Rutube, Bandcamp, Internet Archive, Jamendo, Zaycev.net.
+"""External music providers.
 
 Every provider module has PREFIX, enabled(), async search(client, query) -> [(track, ref)] and
 download(ref, dest_base) -> Path (blocking, run in a thread). Track ids are "<prefix>.<key>";
@@ -14,12 +14,12 @@ from pathlib import Path
 import httpx
 
 from .. import config, db
-from . import archive, bandcamp, jamendo, rutube, zaycev
+from . import archive, audius, bandcamp, jamendo, openverse, rutube, zaycev
 
 log = logging.getLogger("musique.sources")
 
 # order = priority when the same song comes from several places (audio sites before video sites)
-PROVIDERS = {p.PREFIX: p for p in (zaycev, bandcamp, jamendo, archive, rutube)}
+PROVIDERS = {p.PREFIX: p for p in (zaycev, bandcamp, jamendo, openverse, audius, archive, rutube)}
 ID_RE = re.compile(r"^(?:%s)\.[A-Za-z0-9_-]{1,40}$" % "|".join(PROVIDERS))
 SEARCH_TIMEOUT = 5
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
@@ -61,7 +61,8 @@ def words(value: str) -> list[str]:
 def same_recording(meta: dict, artist: str, title: str, duration: float) -> bool:
     target = meta.get('duration') or 0
     return bool(words(artist) and words(title) and words(artist) == words(meta['artist']) and
-                words(title) == words(meta['title']) and not alternate(title) and target and duration and
+                words(title) == words(meta['title']) and not alternate(title) and not alternate(artist) and
+                target > 0 and (duration or 0) > 0 and
                 abs(target - duration) <= min(8, max(3, target * .03)))
 
 
