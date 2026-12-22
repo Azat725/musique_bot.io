@@ -8,7 +8,7 @@ import { confirmSheet, esc, fmt, h, icon, loader, sheet, toast } from '../ui.js'
 const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const storageKey = () => 'musique.podcasts.' + api.user?.id;
 let library, media, episode, mini, visible, timer, deadline = 0, lastSaved = 0;
-let status = '';
+let status = '', retryTimer = 0;
 
 function readLibrary() {
   let saved;
@@ -30,11 +30,17 @@ const same = (a, b) => a.url === b.url && a.id === b.id;
 const savedEpisode = (item) => library.history.find(row => same(row, item));
 const watching = () => media?.tagName === 'VIDEO';
 const duration = () => Number.isFinite(media?.duration) ? media.duration : episode?.duration || 0;
-const position = () => media?.readyState ? media.currentTime : episode?.time || 0;
-const seek = seconds => { if (media?.readyState) media.currentTime = Math.max(0, Math.min(seconds, duration() || seconds)); };
+const position = () => media?.readyState && !media.error ? media.currentTime : episode?.time || 0;
+function seek(seconds) {
+  if (!episode) return;
+  const target = Math.max(0, Math.min(seconds, duration() || seconds));
+  episode.time = target;
+  if (media?.readyState && !media.error) media.currentTime = target;
+  updateTime();
+}
 
 function remember() {
-  if (!media || !episode || !media.readyState) return;
+  if (!media || !episode || !media.readyState || media.error) return;
   episode.time = media.ended ? 0 : Math.floor(media.currentTime);
   episode.duration = Math.floor(duration());
   library.history = [episode, ...library.history.filter(row => !same(row, episode))].slice(0, 100);
@@ -52,6 +58,7 @@ function setTimer(minutes) {
 
 function checkTimer() {
   if (deadline && Date.now() >= deadline) {
+    clearTimeout(retryTimer);
     media?.pause();
     setTimer(0);
   }
@@ -134,6 +141,7 @@ function updateTime() {
 }
 
 function release() {
+  clearTimeout(retryTimer);
   if (!media) return;
   remember();
   const old = media;
@@ -204,6 +212,12 @@ function closeVideo() {
   youtube = null;
 }
 
+export function playRelease(track, nav) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(track.id)) return;
+  initPlayback(nav);
+  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav);
+}
+
 function watchVideo(video, nav) {
   stop();
   closeVideo();
@@ -222,9 +236,11 @@ function watchVideo(video, nav) {
     scheduleVideo();
   };
   observer = new ResizeObserver(scheduleVideo);
-  attachVideo(visible);
-  visible.querySelector('[data-yt-title]').textContent = video.title;
-  visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
+  if (visible) {
+    attachVideo(visible);
+    visible.querySelector('[data-yt-title]').textContent = video.title;
+    visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
+  }
   positionVideo();
   youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1&autoplay=1&rel=0';
   document.body.append(youtube);
@@ -232,22 +248,32 @@ function watchVideo(video, nav) {
   window.addEventListener('resize', scheduleVideo);
 }
 
-function start(item, video = !!item.video, play = true) {
+function start(item, video = !!item.video, play = true, retries = 0) {
   const src = video ? item.video : item.audio || item.video;
   if (!/^https:\/\//i.test(src)) { toast(t('pod_bad_feed'), 'error'); return; }
   closeVideo();
   release();
-  episode = { ...item, time: savedEpisode(item)?.time || item.time || 0 };
+  episode = { ...item, time: item === episode ? item.time : savedEpisode(item)?.time ?? item.time ?? 0 };
   const current = media = document.createElement(video ? 'video' : 'audio');
   current.playsInline = true;
   current.preload = 'metadata';
   const on = (name, fn) => current.addEventListener(name, () => { if (current === media) fn(); });
-  on('loadedmetadata', () => { seek(episode.time); updateTime(); });
+  on('loadedmetadata', () => { if (episode.time) seek(episode.time); else updateTime(); });
   on('playing', () => { status = ''; remember(); sync(); });
   on('pause', () => { remember(); sync(); });
   on('ended', () => { remember(); setTimer(0); });
   on('waiting', () => { status = 'pod_buffering'; sync(); });
-  on('error', () => { status = 'pod_error'; sync(); });
+  on('error', () => {
+    if (current.error?.code === 2 && play && retries < 2) {
+      episode.time = current.currentTime || episode.time;
+      status = 'pod_buffering';
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (media === current) start(episode, video, true, retries + 1);
+      }, retries ? 4500 : 1500);
+    } else status = 'pod_error';
+    sync();
+  });
   on('timeupdate', () => {
     checkTimer();
     if (Date.now() - lastSaved >= 5000) remember();

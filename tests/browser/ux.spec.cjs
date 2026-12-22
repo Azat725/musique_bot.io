@@ -668,3 +668,20 @@ test('each non-seasonal theme has a distinct tap illustration', async ({page}) =
   expect(new Set(paths).size).toBe(paths.length);
   await expect(page.locator('.theme-mark')).toHaveCount(0);
 });
+
+test('cold official release opens the exact visible player without an audio download', async ({page}) => {
+  const song = { ...tracks[0], id:'oolpPmuK2I8', artist:'The Beatles', title:'Come Together (Remastered 2009)',
+    duration:260, release_id:'MPREb_pyQa1mky9hE', official_player:true };
+  const streams = [];
+  page.on('request', r => { if (r.url().includes('/api/stream/')) streams.push(r.url()); });
+  await boot(page, {}, {'/api/search':{tracks:[song],more:[],artists:[]}});
+  await page.locator('[data-tab="search"]').click();
+  await page.locator('input[role="combobox"]').fill('The Beatles Come Together');
+  await page.locator('.search__body .track__title').click();
+  const frame = page.locator('.pod-youtube.is-docked iframe');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute('src', /embed\/oolpPmuK2I8\?/);
+  expect(streams).toEqual([]);
+  await page.locator('.pod-youtube [data-close]').click();
+  await expect(frame).toHaveCount(0);
+});

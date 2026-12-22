@@ -152,3 +152,17 @@ test('open publisher videos by title even when the podcast directory fails', asy
   await page.locator('[data-yt-stop]').click();
   await expect(page.locator('.pod-youtube')).toHaveCount(0);
 });
+
+test('a publisher network failure restores playback at the interrupted position', async ({page}) => {
+  await boot(page, 'en', 'dark');
+  await page.locator('#pod-q').fill(show.url);
+  await page.locator('#pod-q').press('Enter');
+  await page.locator('.pod-row').last().click();
+  await page.evaluate(() => {
+    const a = window.interrupted = window.played;
+    a.currentTime = 53;
+    Object.defineProperty(a, 'error', {value:{code:2}});
+    a.dispatchEvent(new Event('error'));
+  });
+  await expect.poll(() => page.evaluate(() => window.played !== window.interrupted && window.played.currentTime)).toBe(53);
+});
