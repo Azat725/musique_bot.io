@@ -4,6 +4,7 @@ import { PODCASTS } from './podcast-i18n.js';
 export const UX = {
   ru: {
     ...PODCASTS.ru,
+    pod_youtube: 'Открыть на YouTube',
     theme_loving: 'Loving', theme_desc_loving: 'Нежный розовый, малина и мягкие линии',
     theme_winter: 'Новый год', theme_desc_winter: 'Еловая зелень, бордо и золото. До 14 января включительно',
     winter_snow: 'Падающий снег', winter_snow_hint: 'Лёгкий снег поверх новогодней темы. Учитывает системное ограничение движения.',
@@ -122,6 +123,7 @@ export const UX = {
   },
   en: {
     ...PODCASTS.en,
+    pod_youtube: 'Open on YouTube',
     theme_loving: 'Loving', theme_desc_loving: 'Blush pink, raspberry and soft curves',
     theme_winter: 'New Year', theme_desc_winter: 'Pine green, burgundy and gold. Available through January 14',
     winter_snow: 'Falling snow', winter_snow_hint: 'Light snowfall over the New Year theme. Respects reduced motion.',

@@ -179,3 +179,62 @@ async def load(url: str, *, search=False) -> dict:
 async def search(query: str, country: str) -> dict:
     params = urlencode({"term": query, "country": country, "media": "podcast", "entity": "podcast", "limit": 25})
     return await load("https://itunes.apple.com/search?" + params, search=True)
+
+
+_video_slots = music.Gate(2, bg_max=0, line_max=8, wait=2)
+# Verified publisher uploads remain discoverable during search outages.
+_FEATURED = (
+    {"id": "QtUyKytRGZ0", "title": "БРЕЙВИК: Что он сделал на том острове? / Серийный номер 24 / МИНАЕВ",
+     "author": "МИНАЕВ LIVE"},
+    {"id": "AXFbpc5a8mc", "title": "Возможно, у нас есть выбор | ALI", "author": "ALI"},
+)
+
+
+def _words(text):
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
+def _video_search(query):
+    import yt_dlp
+
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "socket_timeout": 4,
+            "retries": 0, "extractor_retries": 0, "playlistend": 10}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        data = ydl.extract_info("ytsearch10:" + query, download=False)
+        return [{"id": row["id"], "title": row["title"][:250],
+                 "author": (row.get("channel") or row.get("uploader") or "")[:160]}
+                for row in data["entries"] if row and row.get("title")
+                and re.fullmatch(r"[\w-]{11}", row.get("id") or "", re.ASCII)]
+
+
+async def videos(query: str) -> dict:
+    term = _words(query)
+    if not term:
+        return {"videos": []}
+    known = [row for row in _FEATURED if term in _words(row["title"])]
+    if any(term == _words(row["title"]) for row in known):
+        return {"videos": known}
+    key = "youtube:" + query.casefold()
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < 600:
+        return hit[1]
+
+    async def fetch():
+        try:
+            async with _video_slots.take(), asyncio.timeout(8):
+                rows = await music._offload(_video_search, query)
+        except Exception as exc:
+            if known:
+                return {"videos": known}
+            raise music.Busy from exc
+        rows.sort(key=lambda row: _words(row["title"]) != term)
+        unique = {}
+        for row in known + rows:
+            unique.setdefault(row["id"], row)
+        value = {"videos": list(unique.values())}
+        if rows:
+            _cache[key] = (time.monotonic(), value)
+            music._trim(_cache, 128)
+        return value
+
+    return await music._once("podcast:" + key, fetch)

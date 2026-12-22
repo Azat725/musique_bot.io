@@ -108,3 +108,29 @@ test('open public RSS and play audio without horizontal overflow', async ({ page
   await page.locator('.pod-controls [data-pod-play]').click();
   expect(await page.evaluate(() => window.played.paused)).toBe(true);
 });
+
+test('open publisher videos by title even when the podcast directory fails', async ({ page }) => {
+  await boot(page, 'ru', 'dark');
+  await page.route('**/api/podcasts/search', route => route.fulfill({ status: 503 }));
+  const items = [
+    ['БРЕЙВИК: Что он сделал на том острове? / Серийный номер 24 / МИНАЕВ', 'QtUyKytRGZ0'],
+    ['Возможно, у нас есть выбор | ALI', 'AXFbpc5a8mc'],
+  ];
+  await page.route('**/api/podcasts/videos', route => {
+    const [title, id] = items.find(([name]) => name === route.request().postDataJSON().q);
+    return route.fulfill({ json: { videos: [{ title, id }] } });
+  });
+  await page.evaluate(() => {
+    window.Telegram = { WebApp: { initData: 'test', isVersionAtLeast: () => true, openLink: url => window.opened = url } };
+  });
+  for (const [title, id] of items) {
+    await page.locator('#pod-q').fill(title);
+    await page.locator('#pod-q').press('Enter');
+    const link = page.getByRole('link').filter({ hasText: title });
+    const url = 'https://www.youtube.com/watch?v=' + id;
+    await expect(link).toHaveAttribute('href', url);
+    await link.click();
+    expect(await page.evaluate(() => window.opened)).toBe(url);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});

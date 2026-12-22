@@ -323,7 +323,7 @@ export function render(_, nav) {
   const scope = viewScope(root);
   const results = root.querySelector('.pod-results');
   const query = root.querySelector('[type=search]');
-  let request, page = 1, feed, shows;
+  let request, page = 1, feed, shows, videos;
   const hide = () => {
     if (visible !== root) return;
     visible = null;
@@ -390,7 +390,25 @@ export function render(_, nav) {
       return;
     }
     if (!feed) {
-      if (shows) shows.length ? rows(shows) : message('search_nothing');
+      for (const video of videos || []) {
+        if (!/^[a-zA-Z0-9_-]{11}$/.test(video.id)) continue;
+        const url = 'https://www.youtube.com/watch?v=' + video.id;
+        const sub = [video.author, t('pod_youtube')].filter(Boolean).join(' · ');
+        const link = h(`<a class="pod-row" href="${url}" target="_blank" rel="noopener noreferrer">${icon('play')}
+          <span><strong>${esc(video.title)}</strong><small>${esc(sub)}</small></span>${icon('right')}</a>`);
+        link.onclick = event => {
+          media?.pause();
+          if (player.playing) player.toggle();
+          const tg = window.Telegram?.WebApp;
+          if (tg?.initData && tg.isVersionAtLeast('6.1')) {
+            event.preventDefault();
+            tg.openLink(url);
+          }
+        };
+        results.append(link);
+      }
+      if (shows?.length) rows(shows);
+      else if (shows && !videos?.length) message('search_nothing');
       return;
     }
     const current = feed;
@@ -419,12 +437,25 @@ export function render(_, nav) {
     results.innerHTML = loader();
     try {
       if (!isFeed && value.length > 160) throw new Error('too long');
-      const data = isFeed ? await api.podcastFeed(value, controller.signal)
-        : await api.podcastSearch(value, document.documentElement.lang === 'ru' ? 'RU' : 'US', controller.signal);
-      if (controller.signal.aborted) return;
+      if (isFeed) {
+        const data = await api.podcastFeed(value, controller.signal);
+        if (controller.signal.aborted) return;
+        feed = { ...data, url: value };
+      } else {
+        const country = document.documentElement.lang === 'ru' ? 'RU' : 'US';
+        const [directory, youtube] = await Promise.allSettled([
+          api.podcastSearch(value, country, controller.signal),
+          api.podcastVideos(value, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        feed = null;
+        shows = directory.value?.shows || [];
+        videos = youtube.value?.videos || [];
+        if (!shows.length && !videos.length && (directory.status === 'rejected' || youtube.status === 'rejected')) {
+          throw new Error('search unavailable');
+        }
+      }
       request = null;
-      feed = isFeed ? { ...data, url: value } : null;
-      if (!isFeed) shows = data.shows;
       display();
     } catch (error) {
       if (controller.signal.aborted) return;

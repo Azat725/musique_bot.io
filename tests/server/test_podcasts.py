@@ -89,3 +89,24 @@ class PodcastTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.post(path, json={"q": "music"})).status_code, 503)
             result = (await self.client.post(path, json={"q": "music"})).json()
             self.assertEqual(result["shows"], [{"title": "Music", "url": "https://example.org/show", "author": ""}])
+
+    async def test_video_titles_and_search(self):
+        self.authorize()
+        path = "/api/podcasts/videos"
+        with patch.object(podcasts.music, "_offload", new_callable=AsyncMock) as fetch:
+            for title, vid in [
+                ("БРЕЙВИК: Что он сделал на том острове? / Серийный номер 24 / МИНАЕВ", "QtUyKytRGZ0"),
+                ("Возможно, у нас есть выбор | ALI", "AXFbpc5a8mc"),
+            ]:
+                result = await self.client.post(path, json={"q": title.lower()})
+                self.assertEqual(result.json()["videos"][0]["id"], vid)
+            fetch.assert_not_awaited()
+            fetch.side_effect = [RuntimeError(), [
+                {"id": "abcdefghijk", "title": "Reaction to Test Show"},
+                {"id": "01234567890", "title": "Test Show"},
+            ]]
+            self.assertEqual((await self.client.post(path, json={"q": "Test Show"})).status_code, 503)
+            for _ in range(2):
+                result = await self.client.post(path, json={"q": "Test Show"})
+                self.assertEqual(result.json()["videos"][0]["id"], "01234567890")
+            self.assertEqual(fetch.await_count, 2)

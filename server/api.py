@@ -174,6 +174,17 @@ async def search_podcasts(body: PodcastSearch, user=User):
         raise HTTPException(503, "podcast search unavailable", headers={"Retry-After": "15"})
 
 
+@app.post("/api/podcasts/videos")
+async def podcast_videos(body: PodcastSearch, user=User):
+    _limit(user, "search")
+    if not body.q.strip():
+        raise HTTPException(400, "missing query")
+    try:
+        return await podcasts.videos(body.q.strip())
+    except (music.Busy, TimeoutError):
+        raise HTTPException(503, "video search unavailable", headers={"Retry-After": "15"})
+
+
 @app.post("/api/podcasts/feed")
 async def podcast_feed(body: PodcastFeed, user=User):
     _limit(user, "podcasts")

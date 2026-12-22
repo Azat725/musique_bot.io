@@ -148,6 +148,7 @@ export const api = {
   radio: (country, decade) => get(`/api/radio?country=${encodeURIComponent(country)}&decade=${encodeURIComponent(decade)}`),
   /** The phonograph's shelf: { tracks } — 50 cylinders and early records of the 1890s–1920s. */
   phonograph: () => get('/api/phonograph'),
+  podcastVideos: (q, signal) => request('POST', '/api/podcasts/videos', { q }, signal),
   podcastSearch: (q, country, signal) => request('POST', '/api/podcasts/search', { q, country }, signal),
   podcastFeed: (url, signal) => request('POST', '/api/podcasts/feed', { url }, signal),
   suggest: (q, signal) => request('GET', `/api/suggest?q=${encodeURIComponent(q)}`, null, signal),

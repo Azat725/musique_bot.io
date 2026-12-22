@@ -2,7 +2,7 @@ export const PODCASTS = {
   ru: {
     podcasts: 'Подкасты', pod_home: 'Аудио и видео на ламповых телевизорах',
     pod_search: 'Название подкаста или ссылка на RSS', pod_search_title: 'Найти подкаст',
-    pod_intro: 'Введите название для поиска в Apple Podcasts или вставьте публичную HTTPS-ссылку на RSS.',
+    pod_intro: 'Поиск по названию в Apple Podcasts и YouTube. Также можно вставить HTTPS-ссылку на RSS.',
     pod_subs: 'Подписки', pod_history: 'История', pod_subscribe: 'Подписаться', pod_unsubscribe: 'Отписаться',
     pod_no_subs: 'Подпишитесь на подкаст на странице выпусков. Подписки сохраняются на этом устройстве.',
     pod_no_history: 'Здесь появятся выпуски, которые вы слушали на этом устройстве.',
@@ -21,7 +21,7 @@ export const PODCASTS = {
   en: {
     podcasts: 'Podcasts', pod_home: 'Audio and video on vintage TVs',
     pod_search: 'Podcast title or RSS link', pod_search_title: 'Find a podcast',
-    pod_intro: 'Search Apple Podcasts by title or paste a public HTTPS link to an RSS feed.',
+    pod_intro: 'Search Apple Podcasts and YouTube by title or paste a public HTTPS link to an RSS feed.',
     pod_subs: 'Following', pod_history: 'History', pod_subscribe: 'Follow', pod_unsubscribe: 'Unfollow',
     pod_no_subs: 'Follow a podcast from its episode list. Your shows are saved on this device.',
     pod_no_history: 'Episodes you play on this device will appear here.',
