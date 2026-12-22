@@ -84,7 +84,7 @@ export const UX = {
     country_us: 'США', country_uk: 'Британия', country_ussr: 'СССР', country_ru: 'Россия', country_de: 'Германия',
     country_fr: 'Франция', country_it: 'Италия', country_jp: 'Япония',
     // the busy server
-    why_busy: 'Сервер сейчас очень занят, переключаю', player_busy: 'Много новых треков сразу: сервер готовит этот, пробуем ещё раз…',
+    why_busy: 'Сервер сейчас очень занят. Нажмите ▶ для повтора', player_busy: 'Пробуем загрузить трек ещё раз…',
     // the intro
     st_hero_t: 'Музыка, которую можно потрогать', st_hero_s: 'Любая песня играет на настоящей технике: пластинка, проигрыватель, кассета, катушки, CD-плеер, фонограф Эдисона и радио. Прямо в Telegram.',
     st_support1_t: 'Спасибо, что вы с нами', st_support1_s: 'Вы пользуетесь Musique уже больше двух недель. Приложение делает один человек: оно бесплатное и без рекламы.',
@@ -200,7 +200,7 @@ export const UX = {
     station_fr: 'Radio Paris', station_it: 'Radio Roma', station_jp: 'Radio Tokyo', station_mine: 'Side B', station_mine_short: 'Mine', radio_personal_station: 'Your radio station',
     country_us: 'USA', country_uk: 'Britain', country_ussr: 'USSR', country_ru: 'Russia', country_de: 'Germany',
     country_fr: 'France', country_it: 'Italy', country_jp: 'Japan',
-    why_busy: 'The server is very busy right now, skipping', player_busy: 'Lots of new tracks at once: the server is preparing this one, trying again…',
+    why_busy: 'The server is very busy right now. Press ▶ to retry', player_busy: 'Retrying this track…',
     st_hero_t: 'Music you can touch', st_hero_s: 'Any song plays on a real machine: a record, a turntable, a cassette, reels, a CD player, Edison’s phonograph and the radio. Right inside Telegram.',
     st_support1_t: 'Thank you for being with us', st_support1_s: 'You have been using Musique for more than two weeks. One person makes this app: it is free and has no ads.',
     st_support2_t: 'For the project’s growth', st_support2_s: 'If Musique brings you joy, treat the author to a tea: with Telegram Stars or a transfer. It is voluntary, and everything goes to the project’s growth.',

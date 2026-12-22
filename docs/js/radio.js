@@ -119,7 +119,7 @@ async function playWave(seed, seq) {
   if (seq !== tuning || session !== player.queueSession || !tracks.length) return false;
   player.playQueue(tracks);
   if (session === player.queueSession) return false;
-  waveSession = player.waveSession = player.queueSession;
+  waveSession = player.queueSession;
   player.addEventListener('track', refill);
   refill();
   return true;

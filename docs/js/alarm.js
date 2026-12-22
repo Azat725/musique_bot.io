@@ -62,7 +62,7 @@ async function ring(now) {
     await tune(station);
     fadeIn();
     await new Promise((done) => setTimeout(done, 1500));
-    const silent = !player.playing; // the browser did not start the sound without a touch
+    const silent = !player.playing || player.audio.paused; // the browser did not start the sound without a touch
     const items = [...(silent ? [{ icon: 'play', label: t('alarm_start') }] : []), { icon: 'clock', label: t('alarm_snooze') }, { icon: 'close', label: t('alarm_stop'), danger: true }];
     const i = await sheet({ title: esc(t('alarm_ring_t', { time: alarmOf().time })), content: h(`<p class="alarm__says">${esc(t('alarm_ring_s', { station: stationName(station, r) }))}</p>`), items, closeLabel: t('alarm_listen') });
     const pick = i === null ? null : items[i].icon;

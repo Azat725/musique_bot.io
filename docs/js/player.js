@@ -5,7 +5,6 @@ import { receiver } from './radio.js';
 
 export const RATES = { slow: 0.85, normal: 1, fast: 45 / (100 / 3) }; // fast = 1.35: a 45 rpm record played at 45 instead of 33⅓
 const PLAIN = 'normal-off';
-const PREPARE_AHEAD = 3; // tracks of the queue got ready on the server in advance
 
 /** The sound chosen in the Sound sheet as the server names it: "<speed>-<reverb>", e.g. "slow-hall". */
 const chosenFx = () => `${RATES[settings.speed] ? settings.speed : 'normal'}-${['room', 'hall'].includes(settings.reverb) ? settings.reverb : 'off'}`;
@@ -29,7 +28,7 @@ class Player extends EventTarget {
     this.shuffle = false;
     this.repeat = 'off'; // off | all | one
     this.loading = false;
-    this.errors = 0;
+    this._retries = 0;
     this._logged = null;
     this._seq = 0;
     this._blobs = new Map(); // "track id|fx" -> Promise<object URL>
@@ -66,14 +65,13 @@ class Player extends EventTarget {
       if (a.paused) return;
       this._startFade();
       this.loading = false;
-      this.errors = 0;
+      this._retries = 0;
       this._state();
       const tr = this.current;
       if (tr && this._logged !== tr.id) {
         this._logged = tr.id;
         heard.add(tr.id);
         api.addHistory(tr).catch(() => {});
-        this._prepareAhead();
       }
     });
     on('pause', () => {
@@ -83,7 +81,7 @@ class Player extends EventTarget {
     });
     on('waiting', () => { this.loading = true; this._state(); });
     on('canplay', () => { this.loading = false; this._state(); });
-    on('timeupdate', () => { this._emit('time'); this._checkFade(); });
+    on('timeupdate', () => { this._emit('time'); this._prepareAhead(); this._checkFade(); });
     on('seeking', () => this.finishCrossfade());
     on('durationchange', () => this._emit('time'));
     on('ended', () => {
@@ -101,27 +99,29 @@ class Player extends EventTarget {
         this._reload();
         return;
       }
-      // why it failed decides what comes next: a server busy with many new tracks at once is asked again in a few
-      // seconds (the track is fine), a track that cannot be played anywhere is skipped
+      // Retain the requested recording and position even when all sources fail.
+      this._resume ??= { time: this.time * this.rate, play: true };
       const track = this.current, seq = this._seq;
       api.why(track.id).then((r) => r.reason || '', () => 'server').then((reason) => {
         if (seq !== this._seq || track !== this.current) return; // the listener has moved on meanwhile
         if (!navigator.onLine) { this._waitOnline(); return; }
-        if (this._busyFor !== track.id) { this._busyFor = track.id; this._busyTries = 0; }
-        if (reason === 'busy' && this._busyTries < 5) {
-          this._busyTries += 1;
+        const delays = reason === 'busy' ? [5000, 10000, 15000] : [2000, 6000];
+        const temporary = ['', 'server', 'busy', 'youtube'].includes(reason);
+        if (temporary && this._resume?.play && this._retries < delays.length) {
           this.loading = true;
           this._state();
           this._emit('busy', { track });
-          this._errTimer = setTimeout(() => { if (track === this.current) this._reload(); }, 2500 * this._busyTries);
+          clearTimeout(this._errTimer);
+          this._errTimer = setTimeout(() => {
+            if (seq === this._seq && this._resume?.play && navigator.onLine) this._reload();
+          }, delays[this._retries++]);
           return;
         }
         this.loading = false;
-        this._resume = null;
-        this.errors += 1;
+        this._retries = 0;
+        if (this._resume) this._resume.play = false;
         this._emit('error', { track, reason });
-        if (this.errors <= 3 && this.index < this.queue.length - 1) this._errTimer = setTimeout(() => this.next(true), 1200);
-        else this._state();
+        this._state();
       });
     });
   }
@@ -228,18 +228,18 @@ class Player extends EventTarget {
     return chosenFx();
   }
 
-  /** Get the next few tracks ready on the server, so moving on starts at once: the very next one now,
-   *  the two after it in the background. Saved tracks need nothing, they play from the phone. */
+  // Wait out rapid skips. Queue edits can change the next track during playback.
   _prepareAhead() {
-    const ahead = this.waveSession === this.queueSession ? 1 : PREPARE_AHEAD;
-    for (let k = 1; k <= ahead; k++) {
-      const tr = this.queue[this.index + k];
-      if (!tr) break;
-      const fx = this._fxFor(tr);
-      if (fx === PLAIN && isSaved(tr.id)) continue;
-      if (api.usesBlob) { if (k === 1) this._audioUrl(tr.id, fx).catch(() => {}); } // ngrok: a blob in memory each
-      else api.prefetch(tr, fx, k).catch(() => {});
-    }
+    if (!navigator.onLine || this.audio.paused || this.loading || this._resume ||
+        this.repeat === 'one' || this.stopAfter || this.time < 4) return;
+    const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
+    if (!track || track.id === this.current?.id) return;
+    const fx = this._fxFor(track);
+    const key = track.id + '|' + fx;
+    if (this._prepared === key || (fx === PLAIN && isSaved(track.id))) return;
+    this._prepared = key;
+    if (api.usesBlob) this._audioUrl(track.id, fx).catch(() => {});
+    else api.prefetch(track, fx, 1).catch(() => {});
   }
 
   _fadeSeconds() {
@@ -347,7 +347,7 @@ class Player extends EventTarget {
     if (this._resume) {
       this._resume.play = !this._resume.play;
       this.loading = this._resume.play;
-      if (!this._resume.play) this.audio.pause();
+      if (!this._resume.play) { clearTimeout(this._errTimer); this.audio.pause(); }
       else if (navigator.onLine) this._reload();
       this._state();
       return;
@@ -458,9 +458,11 @@ class Player extends EventTarget {
     clearTimeout(this._errTimer);
     this._resume = null;
     this._standby = false;
+    this._prepared = null;
+    this._retries = 0;
     const seq = ++this._seq;
     if (!navigator.onLine && !isSaved(tr.id)) { // no network: only what is saved on the phone can play
-      const i = this._nearestSaved(dir < 0 ? -1 : 1);
+      const i = dir === 0 ? -1 : this._nearestSaved(dir);
       if (i === -1 || i === this.index) {
         this.audio.pause();
         this.audio.removeAttribute('src');

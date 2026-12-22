@@ -22,7 +22,8 @@ async function start(patch = {}, fixedVolume = false) {
     play() { this.paused = false; this.dispatchEvent(new Event('playing')); return Promise.resolve(); }
     pause() { this.paused = true; this.dispatchEvent(new Event('pause')); }
   }
-  const api = { streamUrl: id => id, addHistory: async tr => history.push(tr.id), prefetch: async () => {} };
+  const prepared = [];
+  const api = { why: async () => ({ reason: 'notfound' }), streamUrl: id => id, addHistory: async tr => history.push(tr.id), prefetch: async tr => prepared.push(tr.id) };
   const context = vm.createContext({ Audio, EventTarget, Event, CustomEvent, navigator, window, setTimeout, clearTimeout, setInterval, clearInterval, URL });
   const deps = {
     './api.js': { api },
@@ -39,7 +40,7 @@ async function start(patch = {}, fixedVolume = false) {
   player.playQueue(tracks);
   await flush();
   const network = online => { navigator.onLine = online; window.dispatchEvent(new Event(online ? 'online' : 'offline')); };
-  return { player, network, history };
+  return { player, network, history, prepared };
 }
 
 test('a network error resumes the same song at its position without another history entry', async () => {
@@ -175,4 +176,30 @@ test('a shuffled or edited queue cannot promote the wrong preloaded song', async
   await flush();
   assert.equal(player.audio.src, 'c');
   player.toggle();
+});
+
+test('missing audio stays selected and play retries at the same position', async () => {
+  const { player } = await start();
+  player.audio.currentTime = 21;
+  player.audio.error = { code: 2 };
+  player.audio.pause();
+  player.audio.dispatchEvent(new Event('error'));
+  await flush();
+  assert.equal(player.current.id, 'a');
+  assert.equal(player.playing, false);
+  assert.equal(player._errTimer, 0);
+  player.toggle();
+  await flush();
+  player.audio.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(player.time, 21);
+  assert.equal(player.playing, true);
+});
+
+test('only the next song is prepared once after four seconds', async () => {
+  const { player, prepared } = await start();
+  for (const time of [1, 3, 4, 5]) {
+    player.audio.currentTime = time;
+    player.audio.dispatchEvent(new Event('timeupdate'));
+    assert.deepEqual(prepared, time < 4 ? [] : ['b']);
+  }
 });
