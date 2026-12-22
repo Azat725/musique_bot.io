@@ -103,14 +103,13 @@ class Player extends EventTarget {
       this._resume ??= { time: this.time * this.rate, play: true };
       const track = this.current, seq = this._seq;
       api.why(track.id).then((r) => r.reason || '', () => 'server').then((reason) => {
-        if (seq !== this._seq || track !== this.current) return; // the listener has moved on meanwhile
+        if (seq !== this._seq || track !== this.current || !this._resume?.play) return; // the listener has moved on meanwhile
         if (!navigator.onLine) { this._waitOnline(); return; }
         const delays = reason === 'busy' ? [5000, 10000, 15000] : [2000, 6000];
         const temporary = ['', 'server', 'busy', 'youtube'].includes(reason);
         if (temporary && this._resume?.play && this._retries < delays.length) {
           this.loading = true;
           this._state();
-          this._emit('busy', { track });
           clearTimeout(this._errTimer);
           this._errTimer = setTimeout(() => {
             if (seq === this._seq && this._resume?.play && navigator.onLine) this._reload();

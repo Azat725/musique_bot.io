@@ -395,12 +395,7 @@ player.addEventListener('error', (e) => {
   const reason = e.detail?.reason || ''; // the player has already asked the server why
   toast(t(reason === 'server' ? 'why_server' : WHY.includes(reason) ? 'why_' + reason : 'toast_unavailable'), 'error');
 });
-let busyShown = '';
-player.addEventListener('busy', (e) => { // said once per track, while the player quietly asks again
-  if (busyShown === e.detail.track.id) return;
-  busyShown = e.detail.track.id;
-  toast(t('player_busy'));
-});
+document.addEventListener('play-release', e => podcasts.playRelease(e.detail, navApi));
 player.addEventListener('offline-miss', () => toast(t('offline_miss'), 'error'));
 // the network went away: say once that what is saved keeps playing
 addEventListener('offline', () => { if (settings.offlineLikes) toast(t('offline_now'), 'done'); });
