@@ -156,3 +156,16 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await music.ensure_file(self.vid), self.backup)
             self.assertGreater(music.status()["yt_pause"], 590)
             download.assert_awaited_once()
+
+    async def test_studio_release_survives_late_exact_title_from_other_catalog(self):
+        row = dict(videoId="oolpPmuK2I8", title="Come Together (Remastered 2009)", duration="4:20",
+                   artists=[dict(name="The Beatles", id="UC2XdaAVUannpujzv32jcouQ")],
+                   album=dict(id="MPREb_pyQa1mky9hE", name="Abbey Road (Remastered 2009)"),
+                   videoType="MUSIC_VIDEO_TYPE_ATV")
+        with patch.object(music._yt, 'search', return_value=[row]), patch.dict(music._search_cache):
+            tracks = await music._search('The Beatles Come Together', 'test-studio', 5, False)
+        self.assertEqual(tracks[0]['release_id'], row['album']['id'])
+        other = [dict(id="rt.1", artist="The Beatles", title="Come Together", duration=260)]
+        for query in ('The Beatles Come Together', 'Come Together — The Beatles'):
+            self.assertEqual(sources.exact_results(query, tracks, other), (tracks, []))
+        self.assertFalse(sources.same_recording(tracks[0], 'The Beatles', 'Come Together', 260))

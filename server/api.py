@@ -377,6 +377,9 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
         raise HTTPException(503, 'search unavailable')
     results = [[] if isinstance(result, Exception) else result for result in results]
     tracks, other = sources.exact_results(q[:200], results[0], results[1])
+    # Do not mutate shared search results. A warm original may arrive between requests.
+    tracks = [{**track, "official_player": True} if track.get("release_id")
+              and music.original_key(track["id"]) not in music._files else track for track in tracks]
     return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": bool(preview and pending)}
 
 

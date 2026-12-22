@@ -411,6 +411,10 @@ async def _search(query: str, key: str, limit: int, videos: bool) -> list[dict]:
                 continue
             t = normalize(r)
             if t and t["id"] not in seen:
+                album = r.get("album") or {}
+                if (isinstance(album, dict) and r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV" and t["artist_id"] and
+                        ALBUM_ID_RE.fullmatch(album.get("id") or "") and t["duration"] > 0):
+                    t = {**t, "release_id": album["id"], "release": album.get("name") or ""}
                 seen.add(t["id"])
                 out.append(t)
     if not isinstance(songs, Exception):  # a failed search is asked again next time, not remembered as "nothing"

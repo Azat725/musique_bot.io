@@ -68,10 +68,22 @@ def same_recording(meta: dict, artist: str, title: str, duration: float) -> bool
 
 def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
     wanted = words(query)
+    # A bare query should still find a labelled studio remaster. Never strip
+    # edition information when substituting audio or matching an explicit release.
     for candidate in (*tracks, *other):
         artist, title = words(candidate['artist']), words(candidate['title'])
-        if not artist or not title or wanted not in (artist + title, title + artist):
+        if not artist or not title:
             continue
+        if wanted not in (artist + title, title + artist):
+            if not candidate.get('release_id'):
+                continue
+            base = words(re.sub(r"\s*[(\[]remastered(?: | - )?\d{4}[)\]]$", "", candidate['title'], flags=re.I))
+            if wanted not in (artist + base, base + artist):
+                continue
+        if candidate.get('release_id'):
+            # Exact album matches take precedence over uploads with unverifiable attribution.
+            return [t for t in tracks if t.get('release_id') and t.get('artist_id') == candidate.get('artist_id')
+                    and words(t['title']) == title and words(t['artist']) == artist], []
         def matches(track):
             return track['id'] == candidate['id'] or same_recording(candidate, track['artist'], track['title'], track['duration'])
         return [track for track in tracks if matches(track)], [track for track in other if matches(track)]
