@@ -132,6 +132,11 @@ export async function render(_, nav) {
     } finally { play.disabled = false; }
   });
   body.append(side);
+  const podcasts = h(`<button class="section pod-home" data-podcasts>${icon('mic')}
+    <span><strong class="section__title">${esc(t('podcasts'))}</strong><small>${esc(t('pod_home'))}</small></span>
+    ${icon('right')}</button>`);
+  podcasts.addEventListener('click', () => nav.push('podcasts'));
+  body.append(podcasts);
   async function loadRecommendations() {
     forYou.setAttribute('aria-busy','true');
     try {

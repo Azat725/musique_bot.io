@@ -21,8 +21,9 @@ import * as playlist from './views/playlist.js';
 import * as search from './views/search.js';
 import * as settingsView from './views/settings.js';
 import * as downloads from './views/downloads.js';
+import * as podcasts from './views/podcasts.js';
 
-const VIEWS = { home, search, library, settings: settingsView, downloads, playlist, artist, artists };
+const VIEWS = { home, search, library, settings: settingsView, downloads, podcasts, playlist, artist, artists };
 const TABS = [['home', 'home', 'nav_home'], ['search', 'search', 'nav_search'], ['library', 'library', 'nav_library'], ['settings', 'settings', 'nav_settings']];
 const COLORS = CLASSIC_BG; // --bg of each classic theme, for Telegram's header and bars
 

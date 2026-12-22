@@ -1,0 +1,65 @@
+.pod-home { display: flex; align-items: center; gap: var(--gap); width: 100%; text-align: left; padding: var(--card-y) var(--card-x); background: var(--surface); border-radius: var(--r-md); }
+.pod-home span { flex: 1; }
+.pod-home small { display: block; color: var(--text-2); font-size: 14px; margin-top: var(--s1); }
+.pod-home > .ic { color: var(--accent-text); }
+.podcasts .view__head, .pod-heading, .pod-search, .pod-caption, .pod-time, .pod-actions {
+  display: flex; align-items: center; gap: var(--s2);
+}
+.podcasts .view__back { margin-bottom: 0; }
+.podcasts .icon-btn, .pod-mini .icon-btn { width: 44px; height: 44px; }
+.podcasts button, .pod-choices button { min-height: 44px; }
+.podcasts button:active, .pod-home:active, .pod-choices button:active { opacity: .75; }
+.pod-player { text-align: center; max-width: 480px; margin: 0 auto var(--s4); }
+.pod-catalog, .pod-player { min-width: 0; }
+.pod-tv { position: relative; aspect-ratio: 360/248; }
+.pod-cabinet svg, .pod-glass svg, .pod-choices svg { display: block; width: 100%; height: 100%; }
+.pod-glass { position: absolute; overflow: hidden; background: var(--vinyl); }
+.pod-glass:disabled { cursor: default; }
+.pod-glass video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--vinyl); }
+.pod-glass.has-episode .pod-card, .pod-glass:not(.has-episode) .pod-wave { display: none; }
+.pod-glass .pod-wave rect { transform-origin: center; transform-box: fill-box; }
+@media (prefers-reduced-motion: no-preference) {
+  .pod-glass.is-playing .pod-wave rect { animation: pod-wave .55s ease-in-out alternate infinite; }
+  @keyframes pod-wave { to { transform: scaleY(.15); } }
+}
+.pod-choices { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--s2); }
+.pod-choices button { padding: var(--s2); border-radius: var(--r-md); }
+.pod-choices svg { height: auto; max-height: 120px; }
+.pod-choices [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-text); }
+.pod-caption { justify-content: space-between; text-align: left; }
+.pod-now, .pod-heading h2, .pod-row { overflow-wrap: anywhere; }
+.pod-time input { height: 44px; flex: 1; min-width: 0; accent-color: var(--accent); }
+.pod-time output { font-size: 13px; font-variant-numeric: tabular-nums; }
+.pod-actions { justify-content: center; flex-wrap: wrap; }
+.pod-actions button { min-width: 44px; justify-content: center; font-weight: 600; }
+.pod-actions [data-pod-play] { background: var(--accent); color: var(--on-accent); width: 52px; height: 52px; }
+.pod-actions [data-sleep] { font-size: 13px; }
+.pod-search { margin: var(--s2) 0; }
+.pod-search input { min-width: 0; }
+.pod-heading { justify-content: space-between; flex-wrap: wrap; margin-block: var(--s3); }
+.pod-catalog .segmented button { padding: var(--s1); white-space: normal; height: auto; overflow-wrap: anywhere; }
+.pod-row { display: flex; width: 100%; text-align: left; align-items: center; gap: var(--s3); padding-block: var(--s3); border-bottom: 1px solid var(--line); }
+.pod-row span { flex: 1; min-width: 0; }
+.pod-row small { display: block; color: var(--text-2); font-size: 13px; margin-top: var(--s1); }
+.pod-row .ic { color: var(--accent-text); }
+.pod-mini .mini__meta { display: grid; text-align: left; min-height: 44px; align-content: center; margin-left: var(--s2); }
+body.pod-mini-on .pod-mini { display: flex; }
+body.pod-mini-on #mini { display: none; }
+body.pod-mini-on #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var(--safe-b) + var(--s5)); }
+@media (min-width: 1000px) {
+  .pod-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: var(--s6); }
+  .pod-player { width: 100%; position: sticky; top: var(--s4); }
+  body.pod-mini-on #main { padding-bottom: calc(var(--mini-h) + var(--safe-b) + var(--s6)); }
+}
+.pod-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+@media (prefers-reduced-motion: no-preference) {
+  .pod-glass.has-episode { animation: pod-power .42s var(--ease); }
+  .pod-glass.is-playing::after { content: ''; position: absolute; inset: 0; background: var(--white);
+    pointer-events: none; animation: pod-glow 2.8s ease-in-out infinite alternate; }
+  @keyframes pod-power {
+    from { transform: scale(.06, .015); }
+    35% { transform: scale(.95, .023); }
+    to { transform: scale(1); }
+  }
+  @keyframes pod-glow { from { opacity: .01; } to { opacity: .055; } }
+}

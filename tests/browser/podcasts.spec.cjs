@@ -1,0 +1,110 @@
+const { test, expect } = require('@playwright/test');
+
+const show = { title: 'Station one', url: 'https://feeds.example.org/news.xml', author: 'Host' };
+const episodes = [
+  { id: 'video', title: 'From the studio', video: 'https://media.example.org/video.mp4', duration: 120 },
+  { id: 'audio', title: 'The radio hour', audio: 'https://media.example.org/audio.mp3', duration: 120 },
+];
+
+async function boot(page, lang, theme) {
+  await page.addInitScript(({lang, theme}) => {
+    localStorage.setItem('musique.settings', JSON.stringify({ storiesSeen: true, themeModeSet: true, lang, theme, sounds: false }));
+    const state = new WeakMap();
+    const proto = HTMLMediaElement.prototype;
+    Object.defineProperties(proto, {
+      src: { writable: true, value: '' },
+      paused: { get() { return !state.get(this)?.playing; } },
+      readyState: { get() { return state.has(this) ? 4 : 0; } },
+      duration: { get() { return 120; } },
+      currentTime: { get() { return state.get(this)?.time || 0; }, set(time) { state.get(this).time = time; } },
+    });
+    proto.play = async function() {
+      window.played = this;
+      if (!state.has(this)) {
+        state.set(this, { playing: false, time: 0 });
+        this.dispatchEvent(new Event('loadedmetadata'));
+      }
+      state.get(this).playing = true;
+      this.dispatchEvent(new Event('playing'));
+    };
+    proto.pause = function() {
+      if (!this.paused) { state.get(this).playing = false; this.dispatchEvent(new Event('pause')); }
+    };
+  }, {lang, theme});
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/')) {
+      const json = {
+        '/api/guest': { session: 'test' }, '/api/me': { user: { id: -1, kind: 'guest' }, token: 'test' },
+        '/api/home': { recent: [], genres: [] }, '/api/recommend': { tracks: [] }, '/api/likes': { tracks: [] },
+        '/api/history/ids': { ids: [] }, '/api/state': { settings: null, queue: null },
+        '/api/podcasts/search': { shows: [show] },
+        '/api/podcasts/feed': { ...show, episodes, cover: 'https://media.example.org/cover.svg' },
+      }[url.pathname] || {};
+      return route.fulfill({ json });
+    }
+    if (url.hostname === 'media.example.org') {
+      if (url.pathname.endsWith('.svg')) return route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="teal"/><circle cx="40" cy="40" r="16" fill="ivory"/></svg>' });
+      return route.abort();
+    }
+    return url.hostname === '127.0.0.1' ? route.continue() : route.abort();
+  });
+  await page.goto('/?api=http://127.0.0.1:18761');
+  await page.locator('[data-podcasts]').click();
+  await expect(page.locator('.pod-tv')).toBeVisible();
+}
+
+test('find, follow and watch a podcast independently of the TV, then listen in the background', async ({ page }) => {
+  await boot(page, 'en', 'light');
+  await page.locator('#pod-q').fill('Station');
+  await page.locator('#pod-q').press('Enter');
+  await page.locator('.pod-row').click();
+  await page.getByRole('button', { name: 'Follow', exact: true }).click();
+  await page.locator('.pod-row').first().click();
+  await expect(page.locator('.pod-glass video')).toHaveCount(1);
+  await page.locator('[data-choose]').click();
+  await expect(page.locator('[data-tv]')).toHaveCount(6);
+  await page.locator('[data-tv="jp"]').click();
+  await expect(page.locator('[data-country-name]')).toHaveText('Japan');
+  expect(await page.evaluate(() => window.played === document.querySelector('.pod-glass video'))).toBe(true);
+  await page.locator('[data-forward]').click();
+  await page.locator('[data-background]').click();
+  await expect(page.locator('.pod-art')).toBeVisible();
+  expect(await page.evaluate(() => [window.played.tagName, window.played.currentTime])).toEqual(['AUDIO', 30]);
+  await page.locator('.pod-controls [data-speed]').click();
+  await page.getByRole('button', { name: '1.5×', exact: true }).click();
+  expect(await page.evaluate(() => window.played.playbackRate)).toBe(1.5);
+  await page.locator('.pod-controls [data-sleep]').click();
+  await page.getByRole('button', { name: '15 minutes', exact: true }).click();
+  await page.locator('[data-tab="library"]').click();
+  await expect(page.locator('.pod-mini')).toBeVisible();
+  expect(await page.evaluate(() => window.played.paused)).toBe(false);
+  await page.evaluate(() => {
+    const now = Date.now();
+    Date.now = () => now + 16 * 60000;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(await page.evaluate(() => window.played.paused)).toBe(true);
+  await page.reload();
+  await page.locator('[data-podcasts]').click();
+  await expect(page.locator('.pod-row')).toContainText(show.title);
+  await expect(page.locator('[data-country-name]')).toHaveText('Japan');
+  await page.locator('[data-page="2"]').click();
+  await expect(page.locator('.pod-row')).toContainText('Resume at 0:30');
+  await page.locator('.pod-row').click();
+  expect(await page.evaluate(() => window.played.currentTime)).toBe(30);
+});
+
+test('open public RSS and play audio without horizontal overflow', async ({ page }) => {
+  await boot(page, 'ru', 'dark');
+  await page.locator('#pod-q').fill(show.url);
+  await page.locator('#pod-q').press('Enter');
+  await page.locator('.pod-row').last().click();
+  await expect(page.locator('.pod-now')).toHaveText('The radio hour');
+  await expect(page.locator('[data-background]')).toBeHidden();
+  await expect(page.locator('.pod-art')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.pod-controls [data-pod-play]').click();
+  expect(await page.evaluate(() => window.played.paused)).toBe(true);
+});
