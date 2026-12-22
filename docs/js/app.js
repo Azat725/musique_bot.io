@@ -8,6 +8,7 @@ import { initOffline, syncOffline } from './offline.js';
 import { initSync } from './sync.js';
 import { syncVinylNoise } from './sfx.js';
 import { offerShared, pendingToken, pendingTrack } from './share.js';
+import './theme-effects.js';
 import './alarm.js'; // the radio's alarm clock: checks the time while the app is open
 import { maybeShowStories, maybeShowSupport } from './stories.js';
 import { CLASSIC_BG, THEMES } from './themes.js';
@@ -50,6 +51,7 @@ function applyTheme() {
   const doc = document.documentElement;
   doc.dataset.theme = theme;
   doc.dataset.mode = mode;
+  doc.toggleAttribute('data-snow', theme === 'winter' && settings.winterSnow);
   const snow = document.getElementById('winter-snow');
   if (theme !== 'winter' || !settings.winterSnow) snow?.remove();
   else if (!snow) {

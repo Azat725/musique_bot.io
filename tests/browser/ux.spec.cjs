@@ -621,3 +621,45 @@ test('after January 14 the previous palette returns', async ({page}) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme','loving');
   await expect(page.locator('.theme-tile[data-value="winter"]')).toHaveCount(0);
 });
+
+test('winter drifts settle again after a tap and respect motion settings', async ({page}, testInfo) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 24, 15));
+  await boot(page, {colorTheme:'winter',winterSnow:true});
+  const nav = page.locator('.nav__item').first();
+  await expect(page.locator('#winter-snow i')).toHaveCount(36);
+  const depth = () => nav.evaluate(el => Number(getComputedStyle(el, '::after').opacity));
+  await expect.poll(depth).toBeGreaterThan(.1);
+  for (const theme of ['light','dark']) {
+    await page.evaluate(async theme => (await import('/js/store.js')).updateSettings({theme}), theme);
+    await expect(page.locator('html')).toHaveAttribute('data-mode',theme);
+    await page.evaluate(() => document.getAnimations().filter(a => a.animationName === 'snow-settle').forEach(a => a.finish()));
+    await page.screenshot({path:testInfo.outputPath('winter-'+theme+'.png')});
+  }
+  await nav.click();
+  await expect(page.locator('.snow-bit')).toHaveCount(9);
+  await expect(page.locator('.snow-bit')).toHaveCount(0);
+  await expect.poll(depth).toBeGreaterThan(.05);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('#winter-snow')).toBeHidden();
+  await nav.click();
+  await expect(page.locator('.snow-bit')).toHaveCount(0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.evaluate(async () => (await import('/js/store.js')).updateSettings({winterSnow:false}));
+  await expect(page.locator('#winter-snow')).toHaveCount(0);
+});
+
+test('each non-seasonal theme has a distinct tap illustration', async ({page}) => {
+  await boot(page);
+  const paths = await page.evaluate(async () => {
+    const { THEMES } = await import('/js/themes.js');
+    const { updateSettings } = await import('/js/store.js');
+    return Object.keys(THEMES).filter(id => id !== 'winter').map(colorTheme => {
+      updateSettings({colorTheme});
+      document.querySelector('.nav__item').click();
+      return document.querySelector('.theme-mark path')?.getAttribute('d');
+    });
+  });
+  expect(paths.every(Boolean)).toBe(true);
+  expect(new Set(paths).size).toBe(paths.length);
+  await expect(page.locator('.theme-mark')).toHaveCount(0);
+});

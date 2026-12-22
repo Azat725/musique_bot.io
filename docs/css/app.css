@@ -995,3 +995,30 @@ body.has-mini.player-open .toast, body.player-open .toast {
   to { transform: translate(var(--s2), 105vh); }
 }
 @media (prefers-reduced-motion: reduce) { #winter-snow { display: none; } }
+
+/* A shallow drift follows the control itself during scrolling and navigation. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-snow] :is(.card,.side-b__play,.btn,.play-btn,.tile) { position: relative; }
+  :root[data-snow] :is(.nav__item,.card,.side-b__play,.btn,.play-btn,.tile):not(.snow-cleared)::after {
+    content: ''; pointer-events: none; position: absolute; z-index: 1;
+    top: -3px; left: 10%; width: 80%; height: 9px;
+    background: var(--white); transform-origin: bottom; border-radius: 50%;
+    clip-path: polygon(0 75%,8% 38%,16% 42%,23% 10%,32% 3%,45% 34%,59% 21%,70% 43%,85% 13%,97% 49%,100% 74%,83% 95%,70% 76%,54% 88%,48% 77%,30% 100%,14% 73%);
+    animation: snow-settle 14s ease-out both;
+  }
+  :root[data-snow] :is(.card,.nav__item):nth-child(even)::after {
+    animation-duration: 22s; left: 18%; width: 68%; height: 7px; scale: -1 1;
+  }
+  :root[data-snow] .card:nth-child(3n)::after { left: 6%; width: 58%; animation-duration: 17s; }
+  :root[data-snow][data-mode="light"] :is(.nav__item,.card,.side-b__play,.btn,.play-btn,.tile)::after {
+    box-shadow: inset 0 -3px 4px color-mix(in srgb, var(--accent) 23%, transparent);
+  }
+  :root[data-snow] .play-btn:not(.snow-cleared)::after { left: 27%; width: 46%; }
+}
+@keyframes snow-settle { from { opacity: 0; transform: scale(.2,0); } to { opacity: .96; transform: scale(1); } }
+.snow-bit, .theme-mark { position: fixed; z-index: 52; pointer-events: none; }
+.snow-bit { width: 7px; height: 5px; background: var(--white); border-radius: 60%; animation: snow-drop ease-in forwards; }
+@keyframes snow-drop { to { transform: translate(var(--drift),82px) rotate(230deg); opacity: 0; } }
+.theme-mark { width: 40px; height: 32px; stroke: var(--accent-text); stroke-width: 1.8; stroke-linejoin: round;
+  stroke-linecap: round; fill: none; filter: drop-shadow(0 1px 1px var(--bg)); animation: ink-mark .6s ease-out forwards; }
+@keyframes ink-mark { from { transform: var(--from); opacity: 0; } 24%,52% { opacity: 1; } to { transform: var(--to); opacity: 0; } }
