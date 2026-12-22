@@ -63,3 +63,20 @@ body.pod-mini-on #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var
   }
   @keyframes pod-glow { from { opacity: .01; } to { opacity: .055; } }
 }
+
+/* The embedded player needs at least 200 × 200 CSS pixels, with unobstructed controls. */
+.has-youtube .pod-tv { width: 100%; min-height: 336px; }
+.has-youtube .pod-cabinet { position: absolute; inset: 0; }
+.has-youtube .pod-glass { visibility: hidden; }
+.pod-yt-actions { display: none; }
+.has-youtube .pod-yt-actions, .pod-dock-bar { display: flex; align-items: center; gap: var(--s2); }
+.pod-yt-actions strong { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-youtube { position: fixed; z-index: 20; background: var(--surface); }
+.pod-youtube iframe { display: block; width: 100%; height: 100%; border: 0; }
+.pod-youtube:not(.is-docked) .pod-dock-bar { display: none; }
+.pod-youtube.is-docked { right: var(--s2); bottom: calc(var(--nav-h) + var(--safe-b) + var(--s2));
+  width: clamp(200px, 60vw, 356px); border-radius: var(--r-md) var(--r-md) 0 0; z-index: 31;
+  box-shadow: 0 0 var(--s3) var(--line); }
+.pod-youtube.is-docked iframe { height: 200px; }
+.pod-dock-bar { justify-content: space-between; padding-left: var(--s3); }
+.pod-dock-bar button { min-width: 44px; min-height: 44px; }

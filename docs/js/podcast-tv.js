@@ -81,7 +81,7 @@ const cabinets = {
 
 export const countries = Object.keys(cabinets);
 export function tvArt(country) {
-  return `<svg viewBox="0 0 360 248" aria-hidden="true">${cabinets[country].art()}</svg>`;
+  return `<svg viewBox="0 0 360 248" preserveAspectRatio="none" aria-hidden="true">${cabinets[country].art()}</svg>`;
 }
 
 export function setCabinet(stage, country) {

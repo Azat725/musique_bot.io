@@ -120,17 +120,34 @@ test('open publisher videos by title even when the podcast directory fails', asy
     const [title, id] = items.find(([name]) => name === route.request().postDataJSON().q);
     return route.fulfill({ json: { videos: [{ title, id }] } });
   });
-  await page.evaluate(() => {
-    window.Telegram = { WebApp: { initData: 'test', isVersionAtLeast: () => true, openLink: url => window.opened = url } };
-  });
+  await page.route('https://www.youtube-nocookie.com/embed/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<body>Video</body>' }));
   for (const [title, id] of items) {
     await page.locator('#pod-q').fill(title);
     await page.locator('#pod-q').press('Enter');
-    const link = page.getByRole('link').filter({ hasText: title });
-    const url = 'https://www.youtube.com/watch?v=' + id;
-    await expect(link).toHaveAttribute('href', url);
-    await link.click();
-    expect(await page.evaluate(() => window.opened)).toBe(url);
+    await page.locator('[data-yt-video]').filter({hasText:title}).click();
+    const frame = page.locator('.pod-youtube iframe');
+    await expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&autoplay=1&rel=0');
+    await expect(frame).toHaveAttribute('title', title);
+    await expect(page.locator('.pod-youtube:not(.is-docked)')).toBeVisible();
+    const box = await frame.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(200);
+    expect(box.width).toBeGreaterThanOrEqual(200);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);
+    await page.locator('[data-dock]').click();
+    await expect(page.locator('.pod-youtube.is-docked')).toBeVisible();
+    await page.locator('[data-expand]').click();
+    await expect(page.locator('.pod-youtube:not(.is-docked)')).toBeVisible();
+    await page.locator('[data-yt-stop]').click();
+    await expect(frame).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+  await page.locator('[data-yt-video]').click();
+  await page.locator('.pod-youtube iframe').evaluate(el => el.dataset.original = 'yes');
+  await page.locator('[data-tab="library"]').click();
+  await expect(page.locator('.pod-youtube.is-docked iframe')).toHaveAttribute('data-original','yes');
+  await page.locator('[data-expand]').click();
+  await expect(page.locator('.pod-youtube:not(.is-docked) iframe')).toHaveAttribute('data-original','yes');
+  await page.locator('[data-yt-stop]').click();
+  await expect(page.locator('.pod-youtube')).toHaveCount(0);
 });

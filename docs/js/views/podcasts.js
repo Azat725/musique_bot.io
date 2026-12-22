@@ -170,9 +170,72 @@ function toggle() {
   else media.pause();
 }
 
+// Keep one visible iframe mounted across tab changes. Moving an iframe reloads it on iOS.
+let youtube, observer, compact = false, layoutFrame = 0;
+function positionVideo() {
+  if (!youtube) return;
+  const screen = visible?.querySelector('.pod-glass');
+  const box = screen?.getBoundingClientRect();
+  const docked = compact || !box || box.top < 0 || box.bottom > innerHeight || box.width < 199;
+  youtube.classList.toggle('is-docked', docked);
+  if (!docked) {
+    youtube.style.cssText = `left:${box.left}px;top:${box.top}px;width:${Math.max(200,box.width)}px;height:${Math.max(200,box.height)}px`;
+  } else youtube.removeAttribute('style');
+}
+
+function scheduleVideo() {
+  if (!layoutFrame && youtube) layoutFrame = requestAnimationFrame(() => { layoutFrame = 0; positionVideo(); });
+}
+
+function attachVideo(root) {
+  observer.disconnect();
+  root.classList.add('has-youtube');
+  observer.observe(root.querySelector('.pod-glass'));
+  scheduleVideo();
+}
+
+function closeVideo() {
+  if (!youtube) return;
+  observer.disconnect();
+  document.removeEventListener('scroll', scheduleVideo, true);
+  window.removeEventListener('resize', scheduleVideo);
+  visible?.classList.remove('has-youtube');
+  youtube.remove();
+  youtube = null;
+}
+
+function watchVideo(video, nav) {
+  stop();
+  closeVideo();
+  if (player.playing) player.toggle();
+  compact = false;
+  youtube = h(`<div class="pod-youtube"><div class="pod-dock-bar">
+    <button class="link" data-expand>${esc(t('pod_expand'))}</button>
+    <button class="icon-btn" data-close aria-label="${esc(t('pod_stop'))}">${icon('close')}</button></div>
+    <iframe title="${esc(video.title)}" referrerpolicy="strict-origin-when-cross-origin"
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
+  youtube.querySelector('[data-close]').onclick = closeVideo;
+  youtube.querySelector('[data-expand]').onclick = () => {
+    compact = false;
+    if (!visible) nav.push('podcasts');
+    else visible.querySelector('.pod-tv').scrollIntoView({block:'center'});
+    scheduleVideo();
+  };
+  observer = new ResizeObserver(scheduleVideo);
+  attachVideo(visible);
+  visible.querySelector('[data-yt-title]').textContent = video.title;
+  visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
+  positionVideo();
+  youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1&autoplay=1&rel=0';
+  document.body.append(youtube);
+  document.addEventListener('scroll', scheduleVideo, true);
+  window.addEventListener('resize', scheduleVideo);
+}
+
 function start(item, video = !!item.video, play = true) {
   const src = video ? item.video : item.audio || item.video;
   if (!/^https:\/\//i.test(src)) { toast(t('pod_bad_feed'), 'error'); return; }
+  closeVideo();
   release();
   episode = { ...item, time: savedEpisode(item)?.time || item.time || 0 };
   const current = media = document.createElement(video ? 'video' : 'audio');
@@ -209,13 +272,14 @@ function initPlayback(nav) {
   mini.querySelector('[data-pod-play]').onclick = toggle;
   mini.querySelector('[data-stop]').onclick = stop;
   document.body.append(mini);
-  player.addEventListener('state', () => { if (player.playing) stop(); });
+  player.addEventListener('state', () => { if (player.playing) { stop(); closeVideo(); } });
   window.addEventListener('pagehide', remember);
   document.addEventListener('visibilitychange', checkTimer);
 }
 
 function paintTV(root) {
   setCabinet(root, library.country);
+  if (youtube) scheduleVideo();
   root.querySelector('[data-country-name]').textContent = t('country_' + library.country);
 }
 
@@ -235,6 +299,8 @@ async function chooseTV(root) {
 }
 
 function controls(root) {
+  root.querySelector('[data-yt-stop]').onclick = closeVideo;
+  root.querySelector('[data-dock]').onclick = () => { compact = true; positionVideo(); };
   root.querySelector('[data-choose]').onclick = () => chooseTV(root);
   root.querySelector('[data-pod-play]').onclick = root.querySelector('.pod-glass').onclick = toggle;
   root.querySelector('[data-stop]').onclick = stop;
@@ -284,6 +350,11 @@ function receiver() {
       </button>
     </div>
     <button class="link" data-choose>${esc(t('pod_tv'))} · <b data-country-name></b>${icon('down')}</button>
+    <div class="pod-yt-actions">
+      <strong data-yt-title></strong>
+      <button class="link" data-dock>${esc(t('pod_dock'))}</button>
+      <button class="icon-btn" data-yt-stop aria-label="${esc(t('pod_stop'))}">${icon('close')}</button>
+    </div>
     <div class="pod-controls" hidden>
       <div class="pod-caption"><h2 class="section__title pod-now"></h2>
         <button class="icon-btn" data-stop aria-label="${esc(t('pod_stop'))}">${icon('close')}</button></div>
@@ -326,7 +397,12 @@ export function render(_, nav) {
   let request, page = 1, feed, shows, videos;
   const hide = () => {
     if (visible !== root) return;
+    if (youtube) {
+      observer.disconnect();
+      root.classList.remove('has-youtube');
+    }
     visible = null;
+    positionVideo();
     if (watching() && !media.paused && !media.error) start(episode, false);
     sync();
   };
@@ -334,6 +410,14 @@ export function render(_, nav) {
   scope.keep(() => { request?.abort(); hide(); });
   root.onShow = () => {
     visible = root;
+    if (youtube) {
+      compact = false;
+      attachVideo(root);
+      root.querySelector('[data-yt-title]').textContent = youtube.querySelector('iframe').title;
+      requestAnimationFrame(() => {
+        if (visible === root && youtube) root.querySelector('.pod-tv').scrollIntoView({block:'center'});
+      });
+    }
     paintTV(root);
     sync();
     display();
@@ -392,19 +476,10 @@ export function render(_, nav) {
     if (!feed) {
       for (const video of videos || []) {
         if (!/^[a-zA-Z0-9_-]{11}$/.test(video.id)) continue;
-        const url = 'https://www.youtube.com/watch?v=' + video.id;
         const sub = [video.author, t('pod_youtube')].filter(Boolean).join(' · ');
-        const link = h(`<a class="pod-row" href="${url}" target="_blank" rel="noopener noreferrer">${icon('play')}
-          <span><strong>${esc(video.title)}</strong><small>${esc(sub)}</small></span>${icon('right')}</a>`);
-        link.onclick = event => {
-          media?.pause();
-          if (player.playing) player.toggle();
-          const tg = window.Telegram?.WebApp;
-          if (tg?.initData && tg.isVersionAtLeast('6.1')) {
-            event.preventDefault();
-            tg.openLink(url);
-          }
-        };
+        const link = h(`<button class="pod-row" data-yt-video>${icon('play')}
+          <span><strong>${esc(video.title)}</strong><small>${esc(sub)}</small></span>${icon('right')}</button>`);
+        link.onclick = () => watchVideo(video, nav);
         results.append(link);
       }
       if (shows?.length) rows(shows);
