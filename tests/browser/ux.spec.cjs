@@ -686,7 +686,7 @@ async function mockYouTube(page) {
     window.YT = { Player: class {
       constructor(frame, { events }) {
         this.events = events;
-        this.time = 0;
+        this.time = Number(new URL(frame.src).searchParams.get('start'));
         window.currentYT = this;
         queueMicrotask(() => events.onReady());
       }
@@ -780,6 +780,43 @@ test('blocked autoplay and restricted embeds keep the requested release selected
   await expect(page.locator('.toast__action')).toHaveText('YouTube');
   await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
   await expect(page.locator('.pod-youtube iframe')).toHaveCount(0);
-  await page.locator('[data-mini-next]').click();
+  await expect(page.locator('.toast.is-on')).toHaveCount(0, {timeout:9000});
+  await page.locator('.release-recovery [data-next]').click();
+  await expect(page.locator('.release-recovery')).toHaveCount(0);
   await expect(page.locator('#mini')).toHaveAttribute('data-id', tracks[1].id);
+});
+
+test('YouTube error 5 keeps the exact release, progress and queue after the toast expires', async ({page}) => {
+  await mockYouTube(page);
+  const song = {...tracks[0], id:'NrgmdOz227I', release_id:'MPREb_Cn67yAcHym7', official_player:true};
+  await boot(page, {theme:'dark'}, {'/api/search':{tracks:[song, tracks[1]], more:[], artists:[]}});
+  await page.locator('[data-tab="search"]').click();
+  await page.locator('input[role="combobox"]').fill('Song');
+  await page.locator('.search__body .track__title').first().click();
+  await page.waitForFunction(() => window.currentYT);
+  await page.evaluate(() => {
+    window.currentYT.time = 43.8;
+    window.currentYT.events.onStateChange({data:1});
+    window.currentYT.events.onError({data:5});
+    window.open = url => { window.browserURL = url; };
+  });
+  const panel = page.locator('.release-recovery');
+  await expect(page.locator('.toast.is-on')).toHaveCount(0, {timeout:9000});
+  await expect(panel).toBeVisible();
+  const link = panel.locator('[data-youtube]');
+  const url = 'https://www.youtube.com/watch?v=NrgmdOz227I&t=43s';
+  await link.click();
+  expect(await page.evaluate(() => window.browserURL)).toBe(url);
+  await page.evaluate(() => Object.defineProperty(window, 'Telegram', {configurable:true,
+    value:{WebApp:{initData:'test', openLink:href => { window.telegramURL = href; }}}}));
+  await link.click();
+  expect(await page.evaluate(() => window.telegramURL)).toBe(url);
+  await page.locator('[data-tab="library"]').click();
+  await panel.locator('[data-retry]').click();
+  await expect(page.locator('.pod-youtube iframe')).toHaveAttribute('src', /embed\/NrgmdOz227I\?.*&start=43&/);
+  await expect(panel).toHaveCount(0);
+  expect(await page.evaluate(async () => {
+    const {player} = await import('/js/player.js');
+    return [player.index,player.time,player.playing,player.queue.map(t => t.id)];
+  })).toEqual([0,43,true,[song.id,tracks[1].id]]);
 });

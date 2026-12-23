@@ -245,6 +245,46 @@ function youtubeAPI() {
   return sdk;
 }
 
+let clearRecovery;
+function showRecovery(track, restricted) {
+  clearRecovery?.();
+  const panel = h(`<div class="release-recovery" role="group" aria-label="${esc(track.title)}">
+    <button data-retry>${esc(t('retry'))}</button>
+    <button data-youtube>YouTube ↗</button>
+    <button data-next aria-label="${esc(t('control_next'))}">${icon('next')}</button>
+  </div>`);
+  const open = () => {
+    if (player.current !== track || !player.release) return;
+    const seconds = Math.floor(player.time);
+    const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(track.id) + (seconds > 0 ? '&t=' + seconds + 's' : '');
+    const tg = window.Telegram?.WebApp;
+    if (tg?.initData && tg.openLink) tg.openLink(url);
+    else window.open(url, '_blank', 'noopener');
+  };
+  const retry = panel.querySelector('[data-retry]');
+  const next = panel.querySelector('[data-next]');
+  retry.onclick = () => player.toggle();
+  panel.querySelector('[data-youtube]').onclick = open;
+  next.onclick = () => player.next();
+  const update = () => { next.disabled = player.queue.length < 2; };
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  clearRecovery = () => {
+    controller.abort();
+    panel.remove();
+    clearRecovery = null;
+  };
+  player.addEventListener('track', clearRecovery, options);
+  player.addEventListener('state', () => {
+    if (player.current !== track || !player.release || player.playing) clearRecovery();
+    else panel.hidden = !!player.release.controls;
+  }, options);
+  player.addEventListener('queue', update, options);
+  update();
+  document.body.append(panel);
+  toast(t(restricted ? 'release_restricted' : 'release_error'), 'error', { label: 'YouTube', run: open });
+}
+
 export function playRelease(track, nav, state, openPlayer) {
   initPlayback(nav);
   watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav, state, openPlayer);
@@ -261,15 +301,7 @@ export function playRelease(track, nav, state, openPlayer) {
     if (!active()) return;
     player.closeRelease();
     const restricted = event?.data === 101 || event?.data === 150;
-    toast(t(restricted ? 'release_restricted' : 'release_error'), 'error', {
-      label: 'YouTube',
-      run() {
-        const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(track.id);
-        const tg = window.Telegram?.WebApp;
-        if (tg?.initData && tg.openLink) tg.openLink(url);
-        else window.open(url, '_blank', 'noopener');
-      },
-    });
+    showRecovery(track, restricted);
   };
   const timeout = setTimeout(failed, 15000);
   const play = () => {
