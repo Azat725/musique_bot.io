@@ -81,34 +81,3 @@ body.pod-mini-on #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var
 .pod-youtube.is-docked iframe { height: 200px; }
 .pod-dock-bar { justify-content: space-between; padding-left: var(--s3); }
 .pod-dock-bar button { min-width: 44px; min-height: 44px; }
-.pod-youtube.is-release.is-docked {
-  bottom: min(calc(100dvh - 248px), calc(var(--nav-h) + var(--safe-b) + var(--mini-h) + var(--s4)));
-}
-body.player-open .pod-youtube.is-release.is-docked {
-  top: calc(var(--safe-t, 0px) + 52px);
-  bottom: auto;
-}
-/* Keep the official controls above the queue and action sheets. */
-body:has(.sheet) .pod-youtube.is-release.is-docked {
-  top: var(--safe-t, 0px);
-  bottom: auto;
-}
-body:has(.pod-youtube.is-release.is-docked) .sheet__panel {
-  max-height: max(100px, min(80dvh, calc(100dvh - var(--safe-t, 0px) - 248px)));
-}
-.pod-youtube.is-release { z-index: 81; }
-
-.release-recovery {
-  position: fixed; z-index: 31; bottom: calc(var(--nav-h) + var(--safe-b) + var(--mini-h) + var(--s4));
-  left: calc(50% + var(--rail-width, 0px) / 2); transform: translateX(-50%);
-  display: flex; padding: 0 var(--s2); background: var(--mini); color: var(--on-mini); border-radius: var(--r-md);
-}
-.release-recovery[hidden] { display: none; }
-.release-recovery button { min-width: 44px; min-height: 44px; padding: 0 var(--s3); white-space: nowrap; color: inherit; font-size: 14px; }
-.release-recovery button:disabled { opacity: .4; }
-body.player-open .release-recovery { top: calc(var(--safe-t, 0px) + 52px); bottom: auto; left: 50%; z-index: 51; }
-body:has(.release-recovery):not(.player-open) .toast { margin-bottom: calc(44px + var(--s2)); }
-body.player-open:has(.release-recovery) .toast { margin-top: 44px; }
-@media (min-width: 1000px) {
-  .release-recovery { bottom: calc(var(--safe-b) + var(--mini-h) + var(--s2)); }
-}

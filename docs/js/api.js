@@ -141,7 +141,7 @@ export const api = {
   logout() { keepSession(''); },
   /** fx: "<speed>-<reverb>"; anything but plain is a file the server renders (slowed, 45 rpm, reverb). */
   reviewedUrl: track => `${base}/api/reviewed/${encodeURIComponent(track.id)}/${encodeURIComponent(track.release_id)}?t=${encodeURIComponent(streamToken)}`,
-  streamUrl: (id, fx = 'normal-off') => `${base}/api/stream/${id}?t=${encodeURIComponent(streamToken)}${fx === 'normal-off' ? '' : `&fx=${fx}`}`,
+  streamUrl: (id, fx = 'normal-off') => `${base}/api/stream/${id}?audio_only=true&t=${encodeURIComponent(streamToken)}${fx === 'normal-off' ? '' : `&fx=${fx}`}`,
   /** Start /api/home during boot; the first home() call takes the request already in flight. */
   preloadHome() { homeRequest = get('/api/home'); homeRequest.catch(() => {}); },
   home() { const r = homeRequest || get('/api/home'); homeRequest = null; return r; },
@@ -187,7 +187,7 @@ export const api = {
   clearHistory: () => del('/api/history'),
   send: (track) => post('/api/send', { track }),
   /** ahead: how many places ahead in the queue (1 = the very next; 2 and 3 are prepared in the background). */
-  prefetch: (track, fx = 'normal-off', ahead = 1) => post('/api/prefetch', { track, fx, ahead }),
+  prefetch: (track, fx = 'normal-off', ahead = 1) => post('/api/prefetch?audio_only=true', { track, fx, ahead }),
   /** Why a track just failed: { reason: 'region' | 'removed' | 'age' | 'youtube' | 'notfound' | '' }. */
   why: (id) => request('GET', '/api/why/' + encodeURIComponent(id), null, null, 4000),
   /** { lyrics: string | null, source }; asked once per track per session. A failed request is forgotten, so it is retried. */

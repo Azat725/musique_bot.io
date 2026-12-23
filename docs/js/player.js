@@ -77,7 +77,12 @@ class Player extends EventTarget {
     });
     on('waiting', () => { this.loading = true; this._state(); });
     on('canplay', () => { this.loading = false; this._state(); });
-    on('timeupdate', () => { this._emit('time'); this._prepareAhead(); this._checkFade(); });
+    on('timeupdate', () => {
+      if (this._backup && a.currentTime > 0) this._backup.position = a.currentTime;
+      this._emit('time');
+      this._prepareAhead();
+      this._checkFade();
+    });
     on('seeking', () => this.finishCrossfade());
     on('durationchange', () => this._emit('time'));
     on('ended', () => {
@@ -372,9 +377,9 @@ class Player extends EventTarget {
     this.release = null;
     this._standby = false;
     this._resume = { time: state.time, play: true };
-    const backup = this._backup = { failed: () => {
+    const backup = this._backup = { position: state.time, failed: () => {
       if (this._backup !== backup) return;
-      state.time = this.time || state.time;
+      state.time = this.time || backup.position;
       this._backup = this._resume = null;
       this.release = state;
       this.loading = false;
@@ -403,13 +408,17 @@ class Player extends EventTarget {
     this._state();
   }
 
-  _startRelease(time = 0, play = true) {
+  _startRelease(time = 0, play = true, preferAudio = true) {
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
     this.fx = PLAIN;
     const r = this.release = { time, playing: false };
     this.loading = play && !document.hidden;
+    if (this.loading && preferAudio && this.tryReviewed(() => {
+      this._startRelease(r.time, true, false);
+      this._state();
+    })) return;
     if (this.loading) r.controls = this.openRelease(this.current, r);
     this._emit('time');
   }
@@ -513,6 +522,7 @@ class Player extends EventTarget {
     if (!Number.isFinite(sec)) return;
     this.finishCrossfade();
     const time = Math.max(0, Math.min(sec, this.duration - 0.5));
+    if (this._backup) this._backup.position = time;
     if (this.release) {
       this.release.time = time;
       this.release.controls?.seek(time);

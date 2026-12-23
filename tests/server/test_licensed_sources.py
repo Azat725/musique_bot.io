@@ -118,3 +118,18 @@ class LicensedSources(unittest.IsolatedAsyncioTestCase):
                 audio.write_bytes(b'changed')
                 with self.assertRaises(api.HTTPException):
                     await api.reviewed_audio(pair['video'], pair['release'])
+
+    async def test_music_only_legacy_queue_does_not_download_a_video_or_guess_a_cover(self):
+        from server import api, music
+        vid = 'abcdefghijk'
+        with (patch.object(api.auth, 'check_stream_token', return_value=True),
+              patch.object(music, '_cache_entry', return_value=None),
+              patch.object(music, '_why', {}), patch.object(api, '_reviewed', {}),
+              patch.object(music, 'play_file') as play):
+            with self.assertRaises(api.HTTPException) as error:
+                await api.stream(vid, None, t='test', audio_only=True)
+            self.assertEqual(error.exception.status_code, 404)
+            self.assertIn(music.failure(vid), ('notfound', 'youtube'))
+            play.assert_not_called()
+            body = api.PrefetchBody(track=dict(id=vid, title='Song', artist='Artist', duration=80))
+            self.assertEqual(await api.prefetch(body, {'id': -793}, audio_only=True), {'ok': False})

@@ -169,6 +169,7 @@ function pauseMedia() {
 }
 
 function playMedia() {
+  player.closeRelease();
   if (media?.error) { start(episode, watching()); return; }
   wantsPlayback = true;
   if (player.playing) player.toggle();
@@ -191,7 +192,6 @@ function toggle() {
 let youtube, observer, compact = false, layoutFrame = 0;
 function positionVideo() {
   if (!youtube) return;
-  if (youtube.classList.contains('is-release')) { youtube.classList.add('is-docked'); return; }
   const screen = visible?.querySelector('.pod-glass');
   const box = screen?.getBoundingClientRect();
   // Fit a full rectangle inside the rounded glass. Never clip YouTube controls.
@@ -216,11 +216,6 @@ function attachVideo(root) {
 }
 
 function closeVideo() {
-  if (youtube?.classList.contains('is-release')) player.closeRelease();
-  else removeVideo();
-}
-
-function removeVideo() {
   if (!youtube) return;
   observer.disconnect();
   document.removeEventListener('scroll', scheduleVideo, true);
@@ -231,164 +226,32 @@ function removeVideo() {
   youtube = null;
 }
 
-// Only load the official SDK for a selected album track, never for a search.
-let sdk;
-function youtubeAPI() {
-  if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (!sdk) sdk = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
-    script.onerror = () => { sdk = null; script.remove(); reject(); };
-    script.src = 'https://www.youtube.com/iframe_api';
-    document.head.append(script);
-  });
-  return sdk;
-}
-
-let clearRecovery;
-function showRecovery(track, restricted) {
-  clearRecovery?.();
-  const panel = h(`<div class="release-recovery" role="group" aria-label="${esc(track.title)}">
-    <button data-retry>${esc(t('retry'))}</button>
-    <button data-youtube>YouTube ↗</button>
-    <button data-next aria-label="${esc(t('control_next'))}">${icon('next')}</button>
-  </div>`);
-  const open = () => {
-    if (player.current !== track || !player.release) return;
-    const seconds = Math.floor(player.time);
-    const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(track.id) + (seconds > 0 ? '&t=' + seconds + 's' : '');
-    const tg = window.Telegram?.WebApp;
-    if (tg?.initData && tg.openLink) tg.openLink(url);
-    else window.open(url, '_blank', 'noopener');
-  };
-  const retry = panel.querySelector('[data-retry]');
-  const next = panel.querySelector('[data-next]');
-  retry.onclick = () => player.toggle();
-  panel.querySelector('[data-youtube]').onclick = open;
-  next.onclick = () => player.next();
-  const update = () => { next.disabled = player.queue.length < 2; };
-  const controller = new AbortController();
-  const options = { signal: controller.signal };
-  clearRecovery = () => {
-    controller.abort();
-    panel.remove();
-    clearRecovery = null;
-  };
-  player.addEventListener('track', clearRecovery, options);
-  player.addEventListener('state', () => {
-    if (player.current !== track || !player.release || player.playing) clearRecovery();
-    else panel.hidden = !!player.release.controls;
-  }, options);
-  player.addEventListener('queue', update, options);
-  update();
-  document.body.append(panel);
-  toast(t(restricted ? 'release_restricted' : 'release_error'), 'error', { label: 'YouTube', run: open });
-}
-
-export function playRelease(track, nav, state, openPlayer) {
-  initPlayback(nav);
-  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav, state, openPlayer);
-  const dock = youtube, frame = dock.querySelector('iframe');
-  let yt, timer, buffering, pendingSeek, ready = false;
-  const active = () => youtube === dock && player.release === state;
-  const tick = () => {
-    if (!active() || !ready) return;
-    state.time = yt.getCurrentTime() || 0;
-    state.duration = yt.getDuration();
-    player._emit('time');
-  };
-  const failed = event => {
-    if (!active()) return;
-    player.closeRelease();
-    const restricted = event?.data === 101 || event?.data === 150;
-    if (event?.data === 5 && player.tryReviewed(() => showRecovery(track, false))) return;
-    showRecovery(track, restricted);
-  };
-  const timeout = setTimeout(failed, 15000);
-  const play = () => {
-    if (!active() || document.hidden || !ready) return;
-    const rect = frame.getBoundingClientRect();
-    if (Math.min(rect.bottom, innerHeight) - Math.max(0, rect.top) > rect.height / 2) yt.playVideo();
-  };
-  youtubeAPI().then(YT => {
-    if (!active()) return;
-    yt = new YT.Player(frame, { events: {
-      onReady() {
-        if (!active()) return;
-        clearTimeout(timeout);
-        ready = true;
-        if (pendingSeek != null) yt.seekTo(pendingSeek, true);
-        play();
-      },
-      onStateChange({ data }) {
-        if (!active() || !ready) return;
-        clearInterval(timer);
-        clearTimeout(buffering);
-        if (data === 3) buffering = setTimeout(() => {
-          if (active()) toast(t('release_wait'));
-        }, 20000);
-        if (data === 0 || data === 1 || data === 2) tick();
-        if (data === 1) timer = setInterval(tick, 400);
-        player.releaseState(state, data);
-      },
-      onAutoplayBlocked() {
-        if (!active()) return;
-        player.releaseState(state, 2);
-        toast(t('release_tap'));
-      },
-      onError: failed,
-    }});
-  }).catch(failed);
-  const hide = () => { if (document.hidden && active()) player.closeRelease(); };
-  document.addEventListener('visibilitychange', hide);
-  return {
-    play,
-    pause() { if (ready) yt.pauseVideo(); else player.closeRelease(); },
-    seek(time) { if (ready) yt.seekTo(time, true); else pendingSeek = time; },
-    destroy() {
-      clearTimeout(timeout);
-      clearInterval(timer);
-      clearTimeout(buffering);
-      document.removeEventListener('visibilitychange', hide);
-      removeVideo();
-      yt?.destroy();
-    },
-  };
-}
-
-function watchVideo(video, nav, music = false, openPlayer) {
+function watchVideo(video, nav) {
+  player.closeRelease();
   stop();
   closeVideo();
   if (player.playing) player.toggle();
   compact = false;
   youtube = h(`<div class="pod-youtube"><div class="pod-dock-bar">
-    ${music ? `<button class="icon-btn" data-previous aria-label="${esc(t('control_previous'))}">${icon('prev')}</button>` : ''}
-    <button class="link" data-expand>${esc(t(music ? 'settings_player' : 'pod_expand'))}</button>
-    <button class="icon-btn" data-close aria-label="${esc(t(music ? 'close' : 'pod_stop'))}">${icon('close')}</button></div>
+    <button class="link" data-expand>${esc(t('pod_expand'))}</button>
+    <button class="icon-btn" data-close aria-label="${esc(t('pod_stop'))}">${icon('close')}</button></div>
     <iframe title="${esc(video.title)}" referrerpolicy="strict-origin-when-cross-origin"
       allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
-  if (music) {
-    youtube.classList.add('is-release');
-    youtube.querySelector('[data-previous]').onclick = () => player.prev();
-  }
   youtube.querySelector('[data-close]').onclick = closeVideo;
   youtube.querySelector('[data-expand]').onclick = () => {
-    if (music) return openPlayer();
     compact = false;
     if (!visible) nav.push('podcasts');
     else visible.querySelector('.pod-tv').scrollIntoView({block:'center'});
     scheduleVideo();
   };
   observer = new ResizeObserver(scheduleVideo);
-  if (visible && !music) {
+  if (visible) {
     attachVideo(visible);
     visible.querySelector('[data-yt-title]').textContent = video.title;
     visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
   }
   positionVideo();
-  youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1' +
-    (music ? '&enablejsapi=1&origin=' + encodeURIComponent(location.origin) +
-      '&start=' + Math.max(0, Math.floor(music.time)) : '&autoplay=1') + '&rel=0';
+  youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1&autoplay=1&rel=0';
   document.body.append(youtube);
   document.addEventListener('scroll', scheduleVideo, true);
   window.addEventListener('resize', scheduleVideo);
@@ -397,6 +260,7 @@ function watchVideo(video, nav, music = false, openPlayer) {
 function start(item, video = !!item.video, play = true, retries = 0) {
   const src = video ? item.video : item.audio || item.video;
   if (!/^https:\/\//i.test(src)) { toast(t('pod_bad_feed'), 'error'); return; }
+  player.closeRelease();
   closeVideo();
   release();
   episode = { ...item, time: item === episode ? item.time : savedEpisode(item)?.time ?? item.time ?? 0 };
@@ -432,6 +296,11 @@ function start(item, video = !!item.video, play = true, retries = 0) {
   lockScreen();
   sync();
   if (play) playMedia();
+}
+
+export function stopPodcasts() {
+  stop();
+  closeVideo();
 }
 
 function initPlayback(nav) {
@@ -584,7 +453,7 @@ export function render(_, nav) {
   scope.keep(() => { request?.abort(); hide(); });
   root.onShow = () => {
     visible = root;
-    if (youtube && !youtube.classList.contains('is-release')) {
+    if (youtube) {
       compact = false;
       attachVideo(root);
       root.querySelector('[data-yt-title]').textContent = youtube.querySelector('iframe').title;

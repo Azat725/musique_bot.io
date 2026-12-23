@@ -109,6 +109,7 @@ class SettingsIn(BaseModel):
 
 class QueueTrack(TrackIn):
     official_player: bool = False
+    reviewed_backup: bool = False
     release_id: str = Field(default="", pattern=r"^(?:MPRE[A-Za-z0-9_-]{5,60})?$")
 
 
@@ -713,8 +714,10 @@ async def send(body: TrackBody, user=User):
 
 
 @app.post("/api/prefetch")
-async def prefetch(body: PrefetchBody, user=User):
+async def prefetch(body: PrefetchBody, user=User, audio_only: bool = False):
     _limit(user, "prefetch")
+    if audio_only and music.YT_ID_RE.fullmatch(body.track.id):
+        return {"ok": False}
     uid = user["id"]
     if _prefetching.get(uid, 0) >= PREFETCH_PER_USER:  # enough is being prepared for this person already
         return {"ok": False}
@@ -864,7 +867,7 @@ async def reviewed_audio(vid: str, release: str, t: str = ""):
 
 
 @app.get("/api/stream/{vid}")
-async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str = ""):
+async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str = "", audio_only: bool = False):
     """q=save: a compact file the Mini App keeps for listening offline."""
     if not music.ID_RE.match(vid):
         raise HTTPException(404)
@@ -874,6 +877,15 @@ async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str =
         raise HTTPException(400, "bad fx")
     if q not in ("", "save"):
         raise HTTPException(400, "bad q")
+    if audio_only and music.YT_ID_RE.fullmatch(vid):
+        # Old queues can lack an album marker. Never start a video download or a metadata-only fallback.
+        path = music._cache_entry(music.original_key(vid))
+        if not path:
+            pair = _reviewed.get(vid)
+            if pair:
+                return await reviewed_audio(vid, pair["release"], t)
+            music.note_failure(vid)
+            raise HTTPException(404, "original unavailable")
     try:
         early = None
         if q == "save":

@@ -72,7 +72,7 @@ function snapshot() {
   if (!queue.length) return null;
   const from = Math.max(0, Math.min(index - 50, queue.length - 500));
   const tracks = queue.slice(from, from + 500).map((t) => ({
-    ...(t.official_player && t.release_id ? { official_player: true, release_id: t.release_id } : {}),
+    ...(t.official_player && t.release_id ? { official_player: true, release_id: t.release_id, reviewed_backup: !!t.reviewed_backup } : {}),
     id: t.id, title: t.title, artist: t.artist, duration: t.duration || 0, cover: t.cover || '', artist_id: t.artist_id || '',
   }));
   return { tracks, index: index - from, time: Math.round(player.time * player.rate * 10) / 10, shuffle: player.shuffle, repeat: player.repeat };

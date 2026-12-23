@@ -18,7 +18,18 @@ function section(title, content) {
   return s;
 }
 
-/** Artists (in 'all' a few at the top), YouTube Music tracks, then what the other sources found. */
+// Keep provider queues independent. Never promote unrelated tracks from broad catalog searches.
+const words = text => (text || '').toLowerCase().replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu)?.join(' ') || '';
+function preferred(track, query, first) {
+  if (!/^(au|ov)\./.test(track.id)) return false;
+  const artist = words(track.artist), title = words(track.title);
+  if (!artist || !title) return false;
+  if (first && words(first.title) === title && words(first.artist) === artist) {
+    return Math.abs(first.duration - track.duration) <= Math.min(8, Math.max(3, first.duration * .03));
+  }
+  return [artist, title, artist + ' ' + title, title + ' ' + artist].includes(query);
+}
+
 function results(r) {
   const frag = document.createDocumentFragment();
   if (r.artists.length) {
@@ -26,8 +37,12 @@ function results(r) {
     r.artists.forEach((a) => list.append(artistRow(a)));
     frag.append(r.mode === 'artists' ? list : section(t('search_artists'), list));
   }
-  if (r.tracks.length) frag.append(r.artists.length ? section(t('search_tracks'), trackList(r.tracks)) : trackList(r.tracks));
-  if (r.more.length) frag.append(section(t('search_more'), trackList(r.more)));
+  const query = words(r.q);
+  const audio = r.more.filter(track => preferred(track, query, r.tracks[0]));
+  const rest = r.more.filter(track => !audio.includes(track));
+  if (audio.length) frag.append(section(t('search_audio'), trackList(audio)));
+  if (r.tracks.length) frag.append(r.artists.length || audio.length ? section(t('search_tracks'), trackList(r.tracks)) : trackList(r.tracks));
+  if (rest.length) frag.append(section(t('search_more'), trackList(rest)));
   return frag;
 }
 

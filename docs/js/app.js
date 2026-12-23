@@ -22,6 +22,7 @@ import * as playlist from './views/playlist.js';
 import * as search from './views/search.js';
 import * as settingsView from './views/settings.js';
 import * as downloads from './views/downloads.js';
+import { playRelease } from './music-release.js';
 import * as podcasts from './views/podcasts.js';
 
 const VIEWS = { home, search, library, settings: settingsView, downloads, podcasts, playlist, artist, artists };
@@ -395,7 +396,10 @@ player.addEventListener('error', (e) => {
   const reason = e.detail?.reason || ''; // the player has already asked the server why
   toast(t(reason === 'server' ? 'why_server' : WHY.includes(reason) ? 'why_' + reason : 'toast_unavailable'), 'error');
 });
-player.openRelease = (track, state) => podcasts.playRelease(track, navApi, state, openPlayer);
+player.openRelease = (track, state) => {
+  podcasts.stopPodcasts();
+  return playRelease(track, state, openPlayer);
+};
 player.addEventListener('offline-miss', () => toast(t('offline_miss'), 'error'));
 // the network went away: say once that what is saved keeps playing
 addEventListener('offline', () => { if (settings.offlineLikes) toast(t('offline_now'), 'done'); });

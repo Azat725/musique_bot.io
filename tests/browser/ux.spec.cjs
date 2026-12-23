@@ -710,12 +710,22 @@ test('cold official release opens the exact visible player without an audio down
   await page.locator('[data-tab="search"]').click();
   await page.locator('input[role="combobox"]').fill('The Beatles Come Together');
   await page.locator('.search__body .track__title').click();
-  const frame = page.locator('.pod-youtube.is-docked iframe');
+  const frame = page.locator('.music-release iframe');
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('src', /embed\/oolpPmuK2I8\?/);
-  await expect(page.locator('.is-release [data-expand]')).toHaveText('Player');
+  await expect(page.locator('.music-release [data-expand]')).toHaveAccessibleName('Player');
+  await expect(page.locator('.pod-youtube')).toHaveCount(0);
+  const content = await page.locator('#main').boundingBox();
+  const box = await frame.boundingBox();
+  expect(box.y >= content.y + content.height || box.x >= content.x + content.width).toBe(true);
+  await frame.evaluate(el => el.dataset.original = 'yes');
+  await page.locator('.music-release [data-expand]').click();
+  await expect(page.locator('.fp.is-open')).toBeVisible();
+  await expect(page.locator('.fp__stage')).toBeHidden();
+  await page.locator('.fp [data-close]').first().click();
+  await expect(frame).toHaveAttribute('data-original','yes');
   expect(streams).toEqual([]);
-  await page.locator('.pod-youtube [data-close]').click();
+  await page.locator('.music-release [data-close]').click();
   await expect(frame).toHaveCount(0);
 });
 
@@ -729,7 +739,7 @@ test('official and native tracks share queue controls, position and a single vis
   await page.locator('[data-tab="search"]').click();
   await page.locator('input[role="combobox"]').fill('The Beatles');
   await page.locator('.search__body .track__title').first().click();
-  const frame = page.locator('.pod-youtube iframe'), mini = page.locator('#mini');
+  const frame = page.locator('.music-release iframe'), mini = page.locator('#mini');
   await expect(mini).toHaveAttribute('data-id', album.id);
   await expect(frame).toBeVisible();
   expect((await frame.boundingBox()).y + 200).toBeLessThanOrEqual((await mini.boundingBox()).y);
@@ -754,7 +764,7 @@ test('official and native tracks share queue controls, position and a single vis
   await expect(frame).toHaveAttribute('src', /embed\/HzvDofigTKQ\?/);
   await page.evaluate(() => window.oldYT.events.onStateChange({data:0}));
   expect(await status()).toEqual([2,true,0]);
-  await page.locator('.pod-youtube [data-previous]').click();
+  await page.locator('.music-release [data-previous]').click();
   await expect(frame).toHaveCount(0);
   await page.locator('[data-mini-next]').click();
   await expect(frame).toBeVisible();
@@ -779,7 +789,7 @@ test('blocked autoplay and restricted embeds keep the requested release selected
   await expect(page.locator('.toast').last()).toContainText('disabled playback');
   await expect(page.locator('.toast__action')).toHaveText('YouTube');
   await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
-  await expect(page.locator('.pod-youtube iframe')).toHaveCount(0);
+  await expect(page.locator('.music-release iframe')).toHaveCount(0);
   await expect(page.locator('.toast.is-on')).toHaveCount(0, {timeout:9000});
   await page.locator('.release-recovery [data-next]').click();
   await expect(page.locator('.release-recovery')).toHaveCount(0);
@@ -813,7 +823,7 @@ test('YouTube error 5 keeps the exact release, progress and queue after the toas
   expect(await page.evaluate(() => window.telegramURL)).toBe(url);
   await page.locator('[data-tab="library"]').click();
   await panel.locator('[data-retry]').click();
-  await expect(page.locator('.pod-youtube iframe')).toHaveAttribute('src', /embed\/NrgmdOz227I\?.*&start=43&/);
+  await expect(page.locator('.music-release iframe')).toHaveAttribute('src', /embed\/NrgmdOz227I\?.*&start=43&/);
   await expect(panel).toHaveCount(0);
   expect(await page.evaluate(async () => {
     const {player} = await import('/js/player.js');
@@ -821,7 +831,7 @@ test('YouTube error 5 keeps the exact release, progress and queue after the toas
   })).toEqual([0,43,true,[song.id,tracks[1].id]]);
 });
 
-test('reviewed audio only starts after error 5 and retains the album queue', async ({page}) => {
+test('independent audio ranks first and reviewed playback falls back to the same album', async ({page}) => {
   await mockYouTube(page);
   const album = {...tracks[0], id:'NrgmdOz227I', release_id:'MPREb_Cn67yAcHym7', official_player:true, reviewed_backup:true};
   const other = {...tracks[0], id:'au.Ab12'};
@@ -839,20 +849,19 @@ test('reviewed audio only starts after error 5 and retains the album queue', asy
   await page.locator('[data-tab="search"]').click();
   await page.locator('input[role="combobox"]').fill('Song');
   await expect(page.locator('.search__body .track')).toHaveCount(3);
-  await page.locator('.search__body .track__title').first().click();
-  await page.waitForFunction(() => window.currentYT);
-  expect(requests).toEqual([]);
-  const fail = () => page.evaluate(() => {
-    window.currentYT.time = 43;
-    window.currentYT.events.onStateChange({data:1});
-    window.currentYT.events.onError({data:5});
-  });
-  await fail();
+  await expect(page.locator('.search__body .track').first()).toHaveAttribute('data-id', other.id);
+  await page.locator('.search__body .track__title').nth(1).click();
+  await page.waitForFunction(async () => (await import('/js/player.js')).player.audio.readyState > 0);
+  await expect(page.locator('.music-release')).toHaveCount(0);
+  await page.evaluate(async () => (await import('/js/player.js')).player.seek(43));
   await page.waitForFunction(async () => (await import('/js/player.js')).player.audio.currentTime === 43);
   expect(requests).toEqual(['/api/reviewed/NrgmdOz227I/MPREb_Cn67yAcHym7']);
   await expect(page.locator('.release-recovery')).toHaveCount(0);
   await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
   await page.evaluate(async () => (await import('/js/player.js')).player.audio.dispatchEvent(new Event('error')));
+  await expect(page.locator('.music-release iframe')).toHaveAttribute('src', /embed\/NrgmdOz227I\?.*&start=43&/);
+  await page.evaluate(() => window.currentYT.events.onError({data:5}));
+  expect(requests).toHaveLength(1);
   await expect(page.locator('.release-recovery')).toBeVisible();
   await page.locator('.release-recovery [data-next]').click();
   await expect(page.locator('#mini')).toHaveAttribute('data-id', tracks[1].id);

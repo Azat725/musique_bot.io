@@ -4,6 +4,7 @@ import { PODCASTS } from './podcast-i18n.js';
 export const UX = {
   ru: {
     ...PODCASTS.ru,
+    search_audio: 'Аудио без видео',
     release_wait: 'YouTube всё ещё загружает трек. Можно подождать или выбрать следующий.',
     release_restricted: 'Владелец запретил воспроизведение вне YouTube. Выберите другой трек.',
     release_error: 'YouTube не смог открыть трек. Попробуйте ещё раз или выберите следующий.',
@@ -128,6 +129,7 @@ export const UX = {
   },
   en: {
     ...PODCASTS.en,
+    search_audio: 'Audio only',
     release_wait: 'YouTube is still buffering. You can wait or choose the next track.',
     release_restricted: 'The owner disabled playback outside YouTube. Choose another track.',
     release_error: 'YouTube could not open this track. Retry or choose the next one.',
