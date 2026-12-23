@@ -191,14 +191,16 @@ function toggle() {
 let youtube, observer, compact = false, layoutFrame = 0;
 function positionVideo() {
   if (!youtube) return;
+  if (youtube.classList.contains('is-release')) { youtube.classList.add('is-docked'); return; }
   const screen = visible?.querySelector('.pod-glass');
   const box = screen?.getBoundingClientRect();
-  const release = youtube.classList.contains('is-release');
-  const limit = release ? document.querySelector('#mini')?.getBoundingClientRect().top || innerHeight : innerHeight;
-  const docked = compact || !box || box.top < 0 || box.bottom > limit || box.width < 199;
+  // Fit a full rectangle inside the rounded glass. Never clip YouTube controls.
+  const inset = 4;
+  const docked = compact || !box || box.top < 0 || box.bottom > innerHeight ||
+    Math.min(box.width, box.height) < 200 + 2 * inset;
   youtube.classList.toggle('is-docked', docked);
   if (!docked) {
-    youtube.style.cssText = `left:${box.left}px;top:${box.top}px;width:${Math.max(200,box.width)}px;height:${Math.max(200,box.height)}px`;
+    youtube.style.cssText = `left:${box.left + inset}px;top:${box.top + inset}px;width:${box.width - 2*inset}px;height:${box.height - 2*inset}px`;
   } else youtube.removeAttribute('style');
 }
 
@@ -224,6 +226,7 @@ function removeVideo() {
   document.removeEventListener('scroll', scheduleVideo, true);
   window.removeEventListener('resize', scheduleVideo);
   visible?.classList.remove('has-youtube');
+  visible?.querySelector('[data-rss-audio]')?.remove();
   youtube.remove();
   youtube = null;
 }
@@ -242,9 +245,9 @@ function youtubeAPI() {
   return sdk;
 }
 
-export function playRelease(track, nav, state) {
+export function playRelease(track, nav, state, openPlayer) {
   initPlayback(nav);
-  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav, state);
+  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav, state, openPlayer);
   const dock = youtube, frame = dock.querySelector('iframe');
   let yt, timer, buffering, pendingSeek, ready = false;
   const active = () => youtube === dock && player.release === state;
@@ -312,14 +315,14 @@ export function playRelease(track, nav, state) {
   };
 }
 
-function watchVideo(video, nav, music = false) {
+function watchVideo(video, nav, music = false, openPlayer) {
   stop();
   closeVideo();
   if (player.playing) player.toggle();
   compact = false;
   youtube = h(`<div class="pod-youtube"><div class="pod-dock-bar">
     ${music ? `<button class="icon-btn" data-previous aria-label="${esc(t('control_previous'))}">${icon('prev')}</button>` : ''}
-    <button class="link" data-expand>${esc(t('pod_expand'))}</button>
+    <button class="link" data-expand>${esc(t(music ? 'settings_player' : 'pod_expand'))}</button>
     <button class="icon-btn" data-close aria-label="${esc(t(music ? 'close' : 'pod_stop'))}">${icon('close')}</button></div>
     <iframe title="${esc(video.title)}" referrerpolicy="strict-origin-when-cross-origin"
       allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
@@ -329,13 +332,14 @@ function watchVideo(video, nav, music = false) {
   }
   youtube.querySelector('[data-close]').onclick = closeVideo;
   youtube.querySelector('[data-expand]').onclick = () => {
+    if (music) return openPlayer();
     compact = false;
     if (!visible) nav.push('podcasts');
     else visible.querySelector('.pod-tv').scrollIntoView({block:'center'});
     scheduleVideo();
   };
   observer = new ResizeObserver(scheduleVideo);
-  if (visible) {
+  if (visible && !music) {
     attachVideo(visible);
     visible.querySelector('[data-yt-title]').textContent = video.title;
     visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
@@ -402,7 +406,7 @@ function initPlayback(nav) {
   document.body.append(mini);
   player.addEventListener('state', () => { if (player.playing && !player.release) { stop(); closeVideo(); } });
   window.addEventListener('pagehide', remember);
-  document.addEventListener('visibilitychange', checkTimer);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) remember(); checkTimer(); });
 }
 
 function paintTV(root) {
@@ -528,6 +532,7 @@ export function render(_, nav) {
     if (youtube) {
       observer.disconnect();
       root.classList.remove('has-youtube');
+      root.querySelector('[data-rss-audio]')?.remove();
     }
     visible = null;
     positionVideo();
@@ -538,7 +543,7 @@ export function render(_, nav) {
   scope.keep(() => { request?.abort(); hide(); });
   root.onShow = () => {
     visible = root;
-    if (youtube) {
+    if (youtube && !youtube.classList.contains('is-release')) {
       compact = false;
       attachVideo(root);
       root.querySelector('[data-yt-title]').textContent = youtube.querySelector('iframe').title;
@@ -607,7 +612,24 @@ export function render(_, nav) {
         const sub = [video.author, t('pod_youtube')].filter(Boolean).join(' · ');
         const link = h(`<button class="pod-row" data-yt-video>${icon('play')}
           <span><strong>${esc(video.title)}</strong><small>${esc(sub)}</small></span>${icon('right')}</button>`);
-        link.onclick = () => watchVideo(video, nav);
+        link.onclick = async () => {
+          watchVideo(video, nav);
+          const current = youtube;
+          const key = text => (text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const author = key(video.author);
+          if (!author) return;
+          const show = [...(shows || []), ...library.shows].find(s => key(s.author) === author);
+          if (!show) return;
+          try {
+            const feed = await api.podcastFeed(show.url);
+            if (youtube !== current || !visible || key(feed.author) !== author) return;
+            const item = feed.episodes.find(e => e.audio && key(e.title) === key(video.title));
+            if (!item) return;
+            const offer = h(`<button class="link" data-rss-audio>RSS · ${esc(t('pod_background'))}</button>`);
+            offer.onclick = () => start({ ...item, show: feed.title, url: show.url }, false);
+            root.querySelector('.pod-yt-actions').after(offer);
+          } catch { /* The optional publisher feed must not interrupt the video. */ }
+        };
         results.append(link);
       }
       if (shows?.length) rows(shows);

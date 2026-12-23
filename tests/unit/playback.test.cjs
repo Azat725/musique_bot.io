@@ -219,3 +219,22 @@ test('busy retries spread out after Retry-After and stop on pause', async () => 
   assert.equal(player.current.id, 'a');
   assert.equal(player.audio.paused, true);
 });
+
+test('older song entries retain the exact ID when the original stream fails', async () => {
+  const { player, api, context } = await start();
+  context.document = { hidden: false };
+  api.why = async () => ({ reason: 'youtube' });
+  let opened;
+  player.openRelease = track => { opened = track.id; return {destroy(){}}; };
+  const song = {id:'CHIWNDAwTqQ', artist_id:'UCtest', duration:332};
+  player.playQueue([song, tracks[1]]);
+  await flush();
+  player.audio.currentTime = 16;
+  player.audio.error = {code:2};
+  player.audio.dispatchEvent(new Event('error'));
+  await flush();
+  assert.equal(opened, song.id);
+  assert.equal(player.current.id, song.id);
+  assert.equal(player.time,16);
+  assert.equal(player.audio.paused,true);
+});

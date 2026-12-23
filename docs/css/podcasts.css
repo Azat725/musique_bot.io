@@ -65,9 +65,10 @@ body.pod-mini-on #main { padding-bottom: calc(var(--nav-h) + var(--mini-h) + var
 }
 
 /* The embedded player needs at least 200 × 200 CSS pixels, with unobstructed controls. */
-.has-youtube .pod-tv { width: 100%; min-height: 336px; }
+.has-youtube .pod-tv { width: 100%; min-height: 352px; }
 .has-youtube .pod-cabinet { position: absolute; inset: 0; }
-.has-youtube .pod-glass { visibility: hidden; }
+.has-youtube .pod-glass { border-radius: 12px !important; pointer-events: none; }
+.has-youtube .pod-glass > * { visibility: hidden; }
 .pod-yt-actions { display: none; }
 .has-youtube .pod-yt-actions, .pod-dock-bar { display: flex; align-items: center; gap: var(--s2); }
 .pod-yt-actions strong { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

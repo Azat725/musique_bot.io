@@ -181,3 +181,30 @@ test('pausing during a network retry never restarts the episode', async ({page})
   await page.waitForTimeout(1800);
   expect(await page.evaluate(() => window.played === window.interrupted && window.played.paused)).toBe(true);
 });
+
+test('official video fits all six cabinets and matching publisher audio continues off tab', async ({page}) => {
+  await boot(page, 'ru', 'dark');
+  const title = 'Episode one', author = 'Station', url = 'https://example.org/feed';
+  await page.route('**/api/podcasts/search', r=>r.fulfill({json:{shows:[{title:author,author,url}]}}));
+  await page.route('**/api/podcasts/videos', r=>r.fulfill({json:{videos:[{title,author,id:'AXFbpc5a8mc'}]}}));
+  await page.route('**/api/podcasts/feed', r=>r.fulfill({json:{title:author,author,episodes:[{title,id:'1',audio:'https://example.org/audio.mp3'}]}}));
+  await page.locator('#pod-q').fill(title);
+  await page.locator('#pod-q').press('Enter');
+  await page.locator('[data-yt-video]').click();
+  const frame = page.locator('.pod-youtube:not(.is-docked) iframe');
+  for (const country of await page.evaluate(async ()=>(await import('/js/podcast-tv.js')).countries)) {
+    await expect(page.locator('.pod-choices')).toHaveCount(0);
+    await page.locator('[data-choose]').click();
+    await page.locator('[data-tv="'+country+'"]').click();
+    await page.locator('.pod-tv').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect.poll(async()=>frame.evaluateAll(nodes=>{
+      if(!nodes.length)return false;
+      const f=nodes[0].getBoundingClientRect(),g=document.querySelector('.pod-glass').getBoundingClientRect();
+      return f.width>=200&&f.height>=200&&f.left>=g.left+3&&f.right<=g.right-3&&f.top>=g.top+3&&f.bottom<=g.bottom-3;
+    })).toBe(true);
+  }
+  await page.locator('[data-rss-audio]').click();
+  await expect(page.locator('.pod-youtube')).toHaveCount(0);
+  await page.locator('[data-tab="library"]').click();
+  expect(await page.evaluate(()=>[window.played.tagName,window.played.paused])).toEqual(['AUDIO',false]);
+});

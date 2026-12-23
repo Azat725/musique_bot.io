@@ -713,6 +713,7 @@ test('cold official release opens the exact visible player without an audio down
   const frame = page.locator('.pod-youtube.is-docked iframe');
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('src', /embed\/oolpPmuK2I8\?/);
+  await expect(page.locator('.is-release [data-expand]')).toHaveText('Player');
   expect(streams).toEqual([]);
   await page.locator('.pod-youtube [data-close]').click();
   await expect(frame).toHaveCount(0);

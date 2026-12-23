@@ -101,6 +101,15 @@ class Player extends EventTarget {
       api.why(track.id).then((r) => r.reason || '', () => 'server').then((reason) => {
         if (seq !== this._seq || track !== this.current || !this._resume?.play) return; // the listener has moved on meanwhile
         if (!navigator.onLine) { this._waitOnline(); return; }
+        // Older likes may have lost the album marker. Keep the exact video ID.
+        if (['notfound', 'youtube'].includes(reason) && !radioMode() && !phonoMode() &&
+            /^[A-Za-z0-9_-]{11}$/.test(track.id) && track.artist_id && track.duration && !isSaved(track.id)) {
+          const time = this._resume.time;
+          this._resume = null;
+          this._startRelease(time);
+          this._state();
+          return;
+        }
         const delays = reason === 'busy' ? [5000, 10000, 15000] : [2000, 6000];
         const temporary = ['', 'server', 'busy', 'youtube'].includes(reason);
         if (temporary && this._resume?.play && this._retries < delays.length) {
