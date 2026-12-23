@@ -313,6 +313,10 @@ def normalize(r: dict) -> dict | None:
         # the first artist with a channel: the artist card opens from it
         "artist_id": next((a["id"] for a in artists if a.get("id") and ARTIST_ID_RE.match(a["id"])), ""),
     }
+    album = r.get("album") or {}
+    if (isinstance(album, dict) and r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV" and track["artist_id"] and
+            ALBUM_ID_RE.fullmatch(album.get("id") or "") and track["duration"] > 0):
+        track.update(release_id=album["id"], release=album.get("name") or "")
     _meta[vid] = track
     _trim(_meta, 5000)
     return track
@@ -411,10 +415,6 @@ async def _search(query: str, key: str, limit: int, videos: bool) -> list[dict]:
                 continue
             t = normalize(r)
             if t and t["id"] not in seen:
-                album = r.get("album") or {}
-                if (isinstance(album, dict) and r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV" and t["artist_id"] and
-                        ALBUM_ID_RE.fullmatch(album.get("id") or "") and t["duration"] > 0):
-                    t = {**t, "release_id": album["id"], "release": album.get("name") or ""}
                 seen.add(t["id"])
                 out.append(t)
     if not isinstance(songs, Exception):  # a failed search is asked again next time, not remembered as "nothing"
@@ -666,6 +666,8 @@ def _build_album(browse_id: str) -> dict:
             r = {**r, "thumbnails": thumbs}  # album tracks come without their own covers
         t = normalize(r)
         if t:
+            if r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV" and t["artist_id"] and t["duration"] > 0:
+                t = {**t, "release_id": browse_id, "release": a.get("title") or ""}
             tracks.append(t)
     return {
         "id": browse_id,

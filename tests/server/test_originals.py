@@ -212,3 +212,10 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(queue.tracks[0].official_player)
         self.assertTrue(queue.tracks[1].official_player)
         self.assertEqual(queue.model_dump()['tracks'][1]['release_id'], album['release_id'])
+
+    def test_joined_syllables_require_album_and_exact_artist(self):
+        song = dict(id=self.vid, title='Mimimi', artist='SEREBRO', release_id='MPREb_quvKb56mAPW')
+        self.assertEqual(sources.exact_candidate('SEREBRO Mi Mi Mi', [song]), song)
+        for q in ('Other Mi Mi Mi', 'Mi Mi Mi', 'SEREBRO Mi Mi Mi Live'):
+            self.assertIsNone(sources.exact_candidate(q, [song]))
+        self.assertIsNone(sources.exact_candidate('SEREBRO Mi Mi Mi', [dict(song, release_id='')]))

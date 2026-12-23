@@ -353,7 +353,13 @@ async def recommend(user=User, seed: str = ""):
         _limit(user, 'search')
         if music.YT_ID_RE.fullmatch(seed):
             history = [{'id': seed}, *[track for track in history if track['id'] != seed]]
-    return {"tracks": await music.recommend(history)}
+    return {"tracks": _playable_tracks(await music.recommend(history))}
+
+
+def _playable_tracks(tracks):
+    # Do not mutate shared search results. A warm original may arrive between requests.
+    return [{**track, "official_player": True} if track.get("release_id")
+              and music.original_key(track["id"]) not in music._files else track for track in tracks]
 
 
 @app.get("/api/search")
@@ -387,9 +393,7 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
         raise HTTPException(503, 'search unavailable')
     results = [[] if isinstance(result, Exception) else result for result in results]
     tracks, other = sources.exact_results(q[:200], results[0], results[1])
-    # Do not mutate shared search results. A warm original may arrive between requests.
-    tracks = [{**track, "official_player": True} if track.get("release_id")
-              and music.original_key(track["id"]) not in music._files else track for track in tracks]
+    tracks = _playable_tracks(tracks)
     return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": partial}
 
 
@@ -410,7 +414,7 @@ async def suggest(q: str = "", user=User):
 
 @app.get("/api/collection/{playlist_id}")
 async def collection(playlist_id: str, user=User):
-    return {"tracks": await music.collection(playlist_id)}
+    return {"tracks": _playable_tracks(await music.collection(playlist_id))}
 
 
 @app.get("/api/artists")
@@ -446,7 +450,7 @@ async def artist(artist_id: str, user=User):
     data = await music.artist(artist_id)
     if not data:
         raise HTTPException(404, "artist not found")
-    return data
+    return {**data, "tracks": _playable_tracks(data["tracks"])}
 
 
 @app.get("/api/album/{browse_id}")
@@ -454,7 +458,7 @@ async def album(browse_id: str, user=User):
     data = await music.album(browse_id)
     if not data:
         raise HTTPException(404, "album not found")
-    return data
+    return {**data, "tracks": _playable_tracks(data["tracks"])}
 
 
 # ---------- library ----------

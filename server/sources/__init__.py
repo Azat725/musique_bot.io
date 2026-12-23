@@ -77,6 +77,10 @@ def exact_candidate(query: str, candidates) -> dict | None:
         if wanted not in (artist + title, title + artist):
             if not candidate.get('release_id'):
                 continue
+            # Catalog spelling may join repeated syllables. Keep the credited artist exact.
+            rest = wanted[len(artist):] if wanted[:len(artist)] == artist else []
+            if len(rest) >= 3 and len(set(rest)) == 1 and title == ["".join(rest)]:
+                return candidate
             base = words(re.sub(r"\s*[(\[]remastered(?: | - )?\d{4}[)\]]$", "", candidate['title'], flags=re.I))
             if wanted not in (artist + base, base + artist):
                 continue
