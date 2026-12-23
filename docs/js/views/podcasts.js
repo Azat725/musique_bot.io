@@ -193,7 +193,9 @@ function positionVideo() {
   if (!youtube) return;
   const screen = visible?.querySelector('.pod-glass');
   const box = screen?.getBoundingClientRect();
-  const docked = compact || !box || box.top < 0 || box.bottom > innerHeight || box.width < 199;
+  const release = youtube.classList.contains('is-release');
+  const limit = release ? document.querySelector('#mini')?.getBoundingClientRect().top || innerHeight : innerHeight;
+  const docked = compact || !box || box.top < 0 || box.bottom > limit || box.width < 199;
   youtube.classList.toggle('is-docked', docked);
   if (!docked) {
     youtube.style.cssText = `left:${box.left}px;top:${box.top}px;width:${Math.max(200,box.width)}px;height:${Math.max(200,box.height)}px`;
@@ -212,6 +214,11 @@ function attachVideo(root) {
 }
 
 function closeVideo() {
+  if (youtube?.classList.contains('is-release')) player.closeRelease();
+  else removeVideo();
+}
+
+function removeVideo() {
   if (!youtube) return;
   observer.disconnect();
   document.removeEventListener('scroll', scheduleVideo, true);
@@ -221,22 +228,105 @@ function closeVideo() {
   youtube = null;
 }
 
-export function playRelease(track, nav) {
-  if (!/^[A-Za-z0-9_-]{11}$/.test(track.id)) return;
-  initPlayback(nav);
-  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav);
+// Only load the official SDK for a selected album track, never for a search.
+let sdk;
+function youtubeAPI() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!sdk) sdk = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    script.onerror = () => { sdk = null; script.remove(); reject(); };
+    script.src = 'https://www.youtube.com/iframe_api';
+    document.head.append(script);
+  });
+  return sdk;
 }
 
-function watchVideo(video, nav) {
+export function playRelease(track, nav, state) {
+  initPlayback(nav);
+  watchVideo({ id: track.id, title: track.artist + ' — ' + track.title }, nav, state);
+  const dock = youtube, frame = dock.querySelector('iframe');
+  let yt, timer, buffering, pendingSeek, ready = false;
+  const active = () => youtube === dock && player.release === state;
+  const tick = () => {
+    if (!active() || !ready) return;
+    state.time = yt.getCurrentTime() || 0;
+    state.duration = yt.getDuration();
+    player._emit('time');
+  };
+  const failed = event => {
+    if (!active()) return;
+    player.closeRelease();
+    const restricted = event?.data === 101 || event?.data === 150;
+    toast(t(restricted ? 'release_restricted' : 'release_error'), 'error');
+  };
+  const timeout = setTimeout(failed, 15000);
+  const play = () => {
+    if (!active() || document.hidden || !ready) return;
+    const rect = frame.getBoundingClientRect();
+    if (Math.min(rect.bottom, innerHeight) - Math.max(0, rect.top) > rect.height / 2) yt.playVideo();
+  };
+  youtubeAPI().then(YT => {
+    if (!active()) return;
+    yt = new YT.Player(frame, { events: {
+      onReady() {
+        if (!active()) return;
+        clearTimeout(timeout);
+        ready = true;
+        if (pendingSeek != null) yt.seekTo(pendingSeek, true);
+        play();
+      },
+      onStateChange({ data }) {
+        if (!active() || !ready) return;
+        clearInterval(timer);
+        clearTimeout(buffering);
+        if (data === 3) buffering = setTimeout(() => {
+          if (active()) toast(t('release_wait'));
+        }, 20000);
+        if (data === 0 || data === 1 || data === 2) tick();
+        if (data === 1) timer = setInterval(tick, 400);
+        player.releaseState(state, data);
+      },
+      onAutoplayBlocked() {
+        if (!active()) return;
+        player.releaseState(state, 2);
+        toast(t('release_tap'));
+      },
+      onError: failed,
+    }});
+  }).catch(failed);
+  const hide = () => { if (document.hidden && active()) player.closeRelease(); };
+  document.addEventListener('visibilitychange', hide);
+  return {
+    play,
+    pause() { if (ready) yt.pauseVideo(); else player.closeRelease(); },
+    seek(time) { if (ready) yt.seekTo(time, true); else pendingSeek = time; },
+    destroy() {
+      clearTimeout(timeout);
+      clearInterval(timer);
+      clearTimeout(buffering);
+      document.removeEventListener('visibilitychange', hide);
+      removeVideo();
+      yt?.destroy();
+    },
+  };
+}
+
+function watchVideo(video, nav, music = false) {
   stop();
   closeVideo();
   if (player.playing) player.toggle();
   compact = false;
   youtube = h(`<div class="pod-youtube"><div class="pod-dock-bar">
+    ${music ? `<button class="icon-btn" data-previous aria-label="${esc(t('control_previous'))}">${icon('prev')}</button>` : ''}
     <button class="link" data-expand>${esc(t('pod_expand'))}</button>
-    <button class="icon-btn" data-close aria-label="${esc(t('pod_stop'))}">${icon('close')}</button></div>
+    <button class="icon-btn" data-close aria-label="${esc(t(music ? 'close' : 'pod_stop'))}">${icon('close')}</button></div>
     <iframe title="${esc(video.title)}" referrerpolicy="strict-origin-when-cross-origin"
       allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
+  if (music) {
+    youtube.classList.add('is-release');
+    youtube.querySelector('[data-previous]').onclick = () => player.prev();
+  }
   youtube.querySelector('[data-close]').onclick = closeVideo;
   youtube.querySelector('[data-expand]').onclick = () => {
     compact = false;
@@ -251,7 +341,9 @@ function watchVideo(video, nav) {
     visible.querySelector('.pod-tv').scrollIntoView({block:'center', behavior:'instant'});
   }
   positionVideo();
-  youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1&autoplay=1&rel=0';
+  youtube.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?playsinline=1' +
+    (music ? '&enablejsapi=1&origin=' + encodeURIComponent(location.origin) +
+      '&start=' + Math.max(0, Math.floor(music.time)) : '&autoplay=1') + '&rel=0';
   document.body.append(youtube);
   document.addEventListener('scroll', scheduleVideo, true);
   window.addEventListener('resize', scheduleVideo);
@@ -308,7 +400,7 @@ function initPlayback(nav) {
   mini.querySelector('[data-pod-play]').onclick = toggle;
   mini.querySelector('[data-stop]').onclick = stop;
   document.body.append(mini);
-  player.addEventListener('state', () => { if (player.playing) { stop(); closeVideo(); } });
+  player.addEventListener('state', () => { if (player.playing && !player.release) { stop(); closeVideo(); } });
   window.addEventListener('pagehide', remember);
   document.addEventListener('visibilitychange', checkTimer);
 }

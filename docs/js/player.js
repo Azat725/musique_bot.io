@@ -5,6 +5,7 @@ import { receiver } from './radio.js';
 
 export const RATES = { slow: 0.85, normal: 1, fast: 45 / (100 / 3) }; // fast = 1.35: a 45 rpm record played at 45 instead of 33⅓
 const PLAIN = 'normal-off';
+const official = track => track.official_player && track.release_id && /^[A-Za-z0-9_-]{11}$/.test(track.id) && !isSaved(track.id);
 
 /** The sound chosen in the Sound sheet as the server names it: "<speed>-<reverb>", e.g. "slow-hall". */
 const chosenFx = () => `${RATES[settings.speed] ? settings.speed : 'normal'}-${['room', 'hall'].includes(settings.reverb) ? settings.reverb : 'off'}`;
@@ -60,19 +61,14 @@ class Player extends EventTarget {
   _listen(a) {
     a.preload = 'auto';
     if (!api.usesBlob) a.crossOrigin = 'anonymous';
-    const on = (type, fn) => a.addEventListener(type, () => { if (this.audio === a) fn(); });
+    const on = (type, fn) => a.addEventListener(type, () => { if (this.audio === a && !this.release) fn(); });
     on('playing', () => {
       if (a.paused) return;
       this._startFade();
       this.loading = false;
       this._retries = 0;
       this._state();
-      const tr = this.current;
-      if (tr && this._logged !== tr.id) {
-        this._logged = tr.id;
-        heard.add(tr.id);
-        api.addHistory(tr).catch(() => {});
-      }
+      this._logPlay();
     });
     on('pause', () => {
       if (a.paused) this.finishCrossfade();
@@ -127,10 +123,20 @@ class Player extends EventTarget {
     });
   }
 
+  _logPlay() {
+    const tr = this.current;
+    if (tr && this._logged !== tr.id) {
+      this._logged = tr.id;
+      heard.add(tr.id);
+      api.addHistory(tr).catch(() => {});
+    }
+  }
+
   get current() { return this.queue[this.index] || null; }
-  get playing() { return this._resume?.play ?? !this.audio.paused; }
-  get time() { return this._resume ? this._resume.time / this.rate : this.audio.currentTime || 0; }
+  get playing() { return this.release?.playing ?? this._resume?.play ?? !this.audio.paused; }
+  get time() { return this.release ? this.release.time : this._resume ? this._resume.time / this.rate : this.audio.currentTime || 0; }
   get duration() {
+    if (this.release) return this.release.duration || this.current.duration || 0;
     const d = this.audio.duration;
     return Number.isFinite(d) && d > 0 ? d : (this.current?.duration || 0) / this.rate;
   }
@@ -222,7 +228,7 @@ class Player extends EventTarget {
 
   _fxFor(track) {
     // without a network a saved track plays as it was saved: the server cannot render effects now
-    if (track.id === this._plainFor || (!navigator.onLine && isSaved(track.id))) return PLAIN;
+    if (official(track) || track.id === this._plainFor || (!navigator.onLine && isSaved(track.id))) return PLAIN;
     if (phonoMode()) return 'phono'; // Edison's phonograph: narrow, crackling, unsteady, rendered by the server
     // a radio: no speed or reverb; the sets of the 30s-60s sound like medium wave (rendered once per song by the server)
     if (radioMode()) return settings.radioEra && receiver().band === 'am' ? 'am' : PLAIN;
@@ -234,7 +240,7 @@ class Player extends EventTarget {
     if (!navigator.onLine || this.audio.paused || this.loading || this._resume ||
         this.repeat === 'one' || this.stopAfter || this.time < 4) return;
     const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
-    if (!track || track.id === this.current?.id) return;
+    if (!track || official(track) || track.id === this.current?.id) return;
     const fx = this._fxFor(track);
     const key = track.id + '|' + fx;
     if (this._prepared === key || (fx === PLAIN && isSaved(track.id))) return;
@@ -254,7 +260,7 @@ class Player extends EventTarget {
     const left = a.duration - a.currentTime;
     if (!Number.isFinite(left) || left <= 0 || left > seconds + 12 || a.volume !== (this.baseVolume ?? 1)) return;
     const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
-    if (!track || track.id === this.current?.id || (!navigator.onLine && !isSaved(track.id))) return;
+    if (!track || official(track) || track.id === this.current?.id || (!navigator.onLine && !isSaved(track.id))) return;
     const fx = this._fxFor(track);
     if (this._warm?.track !== track || this._warm.fx !== fx) {
       const warm = this._warm = { track, fx };
@@ -316,6 +322,7 @@ class Player extends EventTarget {
 
   /** Keep position in song seconds across a network interruption or a change of rendering. */
   _reload() {
+    if (this.release) return;
     const tr = this.current;
     if (!tr) return;
     this.finishCrossfade();
@@ -342,7 +349,48 @@ class Player extends EventTarget {
     this._emit('fx');
   }
 
+  // Keep the queue and last known position when the visible player is closed.
+  closeRelease() {
+    const r = this.release;
+    if (!r?.controls) return;
+    r.controls.destroy();
+    r.controls = null;
+    r.playing = this.loading = false;
+    this._state();
+  }
+
+  _startRelease(time = 0, play = true) {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.fx = PLAIN;
+    const r = this.release = { time, playing: false };
+    this.loading = play && !document.hidden;
+    if (this.loading) r.controls = this.openRelease(this.current, r);
+    this._emit('time');
+  }
+
+  releaseState(r, state) {
+    if (this.release !== r || !r.controls) return;
+    this.loading = state === 3;
+    r.playing = state === 1 || (state === 3 && r.playing);
+    if (r.playing) this._logPlay();
+    if (state === 0) {
+      if (this.stopAfter) { this.stopAfter = false; this._emit('stopped'); }
+      else if (this.repeat === 'one') { this.seek(0); r.controls.play(); }
+      else { this.next(true); return; }
+    }
+    this._state();
+  }
+
   toggle() {
+    if (this.release) {
+      const r = this.release;
+      if (!r.controls) { this._startRelease(r.time); this._state(); }
+      else if (r.playing || this.loading) r.controls.pause();
+      else r.controls.play();
+      return;
+    }
     if (!this.current) return;
     this.finishCrossfade();
     if (this._resume) {
@@ -366,6 +414,8 @@ class Player extends EventTarget {
    *  to play it: paused, only the start of the file fetched. `time` is in the song's own seconds. */
   restore({ tracks, index, time = 0, shuffle = false, repeat = 'off' }) {
     if (!tracks?.length) return;
+    this.release?.controls?.destroy();
+    this.release = null;
     this.finishCrossfade();
     this._warm = null;
     this._resume = null;
@@ -383,7 +433,8 @@ class Player extends EventTarget {
     this.loading = false;
     this.audio.pause();
     this.audio.preload = 'metadata'; // not the whole file until someone presses play
-    this._audioUrl(tr.id, this.fx).then((url) => {
+    if (official(tr)) this._startRelease(time, false);
+    else this._audioUrl(tr.id, this.fx).then((url) => {
       if (seq !== this._seq) return;
       const a = this.audio;
       a.addEventListener('loadedmetadata', () => {
@@ -417,7 +468,11 @@ class Player extends EventTarget {
     if (!Number.isFinite(sec)) return;
     this.finishCrossfade();
     const time = Math.max(0, Math.min(sec, this.duration - 0.5));
-    if (this._resume) this._resume.time = time * this.rate;
+    if (this.release) {
+      this.release.time = time;
+      this.release.controls?.seek(time);
+      this._emit('time');
+    } else if (this._resume) this._resume.time = time * this.rate;
     else this.audio.currentTime = time;
   }
 
@@ -454,6 +509,8 @@ class Player extends EventTarget {
     let tr = this.current;
     if (!tr) return;
     this.finishCrossfade();
+    this.release?.controls?.destroy();
+    this.release = null;
     const warm = this._warm;
     this._warm = null;
     clearTimeout(this._errTimer);
@@ -479,6 +536,13 @@ class Player extends EventTarget {
       }
       this.index = i;
       tr = this.current;
+    }
+    if (official(tr)) {
+      this._startRelease();
+      this._emit('track', { track: tr, dir });
+      this._state();
+      this._updateMediaSession(tr);
+      return;
     }
     const fx = this._fxFor(tr);
     const ready = warm?.loaded && warm.track === tr && warm.fx === fx && !this.spare.error;

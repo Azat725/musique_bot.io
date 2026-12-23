@@ -681,7 +681,27 @@ test('each non-seasonal theme has a distinct tap illustration', async ({page}) =
   await expect(page.locator('.theme-mark')).toHaveCount(0);
 });
 
+async function mockYouTube(page) {
+  await page.addInitScript(() => {
+    window.YT = { Player: class {
+      constructor(frame, { events }) {
+        this.events = events;
+        this.time = 0;
+        window.currentYT = this;
+        queueMicrotask(() => events.onReady());
+      }
+      getCurrentTime() { return this.time; }
+      getDuration() { return 260; }
+      playVideo() { this.events.onStateChange({ data: 1 }); }
+      pauseVideo() { this.events.onStateChange({ data: 2 }); }
+      seekTo(time) { this.time = time; }
+      destroy() { this.destroyed = true; }
+    }};
+  });
+}
+
 test('cold official release opens the exact visible player without an audio download', async ({page}) => {
+  await mockYouTube(page);
   const song = { ...tracks[0], id:'oolpPmuK2I8', artist:'The Beatles', title:'Come Together (Remastered 2009)',
     duration:260, release_id:'MPREb_pyQa1mky9hE', official_player:true };
   const streams = [];
@@ -696,4 +716,68 @@ test('cold official release opens the exact visible player without an audio down
   expect(streams).toEqual([]);
   await page.locator('.pod-youtube [data-close]').click();
   await expect(frame).toHaveCount(0);
+});
+
+test('official and native tracks share queue controls, position and a single visible player', async ({page}) => {
+  await mockYouTube(page);
+  const album = { ...tracks[0], id:'oolpPmuK2I8', release_id:'MPREb_pyQa1mky9hE', official_player:true };
+  const songs = [album, tracks[1], {...album,id:'HzvDofigTKQ'}];
+  const streams = [];
+  page.on('request', r => { if (r.url().includes('/api/stream/')) streams.push(new URL(r.url()).pathname); });
+  await boot(page, {}, {'/api/search':{tracks:songs,more:[],artists:[]}});
+  await page.locator('[data-tab="search"]').click();
+  await page.locator('input[role="combobox"]').fill('The Beatles');
+  await page.locator('.search__body .track__title').first().click();
+  const frame = page.locator('.pod-youtube iframe'), mini = page.locator('#mini');
+  await expect(mini).toHaveAttribute('data-id', album.id);
+  await expect(frame).toBeVisible();
+  expect((await frame.boundingBox()).y + 200).toBeLessThanOrEqual((await mini.boundingBox()).y);
+  const status = () => page.evaluate(async () => {
+    const { player } = await import('/js/player.js');
+    return [player.index, player.playing, player.time];
+  });
+  await page.evaluate(async () => (await import('/js/player.js')).player.seek(42));
+  await page.locator('[data-mini-play]').click();
+  expect(await status()).toEqual([0,false,42]);
+  await page.locator('[data-mini-play]').click();
+  await page.locator('[data-tab="library"]').click();
+  expect(await status()).toEqual([0,true,42]);
+  await page.evaluate(() => {
+    window.oldYT = window.currentYT;
+    window.oldYT.events.onStateChange({data:0});
+  });
+  await expect(frame).toHaveCount(0);
+  await expect(mini).toHaveAttribute('data-id', tracks[1].id);
+  expect(await page.evaluate(() => window.oldYT.destroyed)).toBe(true);
+  await page.evaluate(async () => (await import('/js/player.js')).player.audio.dispatchEvent(new Event('ended')));
+  await expect(frame).toHaveAttribute('src', /embed\/HzvDofigTKQ\?/);
+  await page.evaluate(() => window.oldYT.events.onStateChange({data:0}));
+  expect(await status()).toEqual([2,true,0]);
+  await page.locator('.pod-youtube [data-previous]').click();
+  await expect(frame).toHaveCount(0);
+  await page.locator('[data-mini-next]').click();
+  await expect(frame).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(frame).toHaveCount(0);
+  expect(await status()).toEqual([2,false,0]);
+  expect(streams.every(path => path.endsWith(tracks[1].id))).toBe(true);
+});
+
+test('blocked autoplay and restricted embeds keep the requested release selected', async ({page}) => {
+  await mockYouTube(page);
+  await boot(page);
+  const album = {...tracks[0], id:'NrgmdOz227I', release_id:'MPREb_Cn67yAcHym7', official_player:true};
+  await page.evaluate(async songs => (await import('/js/player.js')).player.playQueue(songs), [album,tracks[1]]);
+  await page.evaluate(() => window.currentYT.events.onAutoplayBlocked());
+  await expect(page.locator('.toast').last()).toContainText('Press Play');
+  await page.locator('[data-mini-play]').click();
+  await page.evaluate(() => window.currentYT.events.onError({data:150}));
+  await expect(page.locator('.toast').last()).toContainText('disabled playback');
+  await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
+  await expect(page.locator('.pod-youtube iframe')).toHaveCount(0);
+  await page.locator('[data-mini-next]').click();
+  await expect(page.locator('#mini')).toHaveAttribute('data-id', tracks[1].id);
 });

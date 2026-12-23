@@ -4,6 +4,10 @@ import { PODCASTS } from './podcast-i18n.js';
 export const UX = {
   ru: {
     ...PODCASTS.ru,
+    release_wait: 'YouTube всё ещё загружает трек. Можно подождать или выбрать следующий.',
+    release_restricted: 'Владелец запретил воспроизведение вне YouTube. Выберите другой трек.',
+    release_error: 'YouTube не смог открыть трек. Попробуйте ещё раз или выберите следующий.',
+    release_tap: 'Нажмите ▶ в плеере YouTube, чтобы продолжить.',
     pod_youtube: 'YouTube · Смотреть на телевизоре', pod_dock: 'Мини-плеер', pod_expand: 'К телевизору',
     theme_loving: 'Loving', theme_desc_loving: 'Нежный розовый, малина и мягкие линии',
     loving_open: 'Открыть записку', loving_note: 'Ты знаешь, для кого ♡',
@@ -124,6 +128,10 @@ export const UX = {
   },
   en: {
     ...PODCASTS.en,
+    release_wait: 'YouTube is still buffering. You can wait or choose the next track.',
+    release_restricted: 'The owner disabled playback outside YouTube. Choose another track.',
+    release_error: 'YouTube could not open this track. Retry or choose the next one.',
+    release_tap: 'Press Play in the YouTube player to continue.',
     pod_youtube: 'YouTube · Watch on TV', pod_dock: 'Mini player', pod_expand: 'Back to TV',
     theme_loving: 'Loving', theme_desc_loving: 'Blush pink, raspberry and soft curves',
     loving_open: 'Open note', loving_note: 'You know who this is for ♡',

@@ -533,10 +533,6 @@ export function trackList(tracks, { numbered = false, context = null, onChange =
       return;
     }
     haptic('light');
-    if (track.official_player && track.release_id && !isSaved(track.id) && navigator.onLine) {
-      document.dispatchEvent(new CustomEvent('play-release', { detail: track }));
-      return;
-    }
     if (player.current?.id === tracks[i].id) player.toggle();
     else player.playQueue(tracks, i);
   });

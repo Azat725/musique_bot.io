@@ -203,3 +203,12 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
             for query in ("Yesterday", "The Beatles Yesterday (Remastered 2015)"):
                 result = await api.search(query, user={"id": -126})
                 self.assertEqual(result["more"][0]["id"], "rt.1")
+
+    def test_synced_queue_preserves_official_player_and_reads_older_entries(self):
+        from server.api import QueueIn
+        track = dict(id=self.vid, artist="The Beatles", title="Yesterday", duration=126)
+        album = dict(track, official_player=True, release_id="MPREb_Cn67yAcHym7")
+        queue = QueueIn(tracks=[track, album], index=1)
+        self.assertFalse(queue.tracks[0].official_player)
+        self.assertTrue(queue.tracks[1].official_player)
+        self.assertEqual(queue.model_dump()['tracks'][1]['release_id'], album['release_id'])

@@ -382,7 +382,7 @@ player.guard = (tracks, start) => {
 
 player.addEventListener('track', () => { renderMini(); markPlaying(main); });
 document.addEventListener('likes-changed', renderMini);
-const noiseOn = () => syncVinylNoise(player.playing && !player.loading);
+const noiseOn = () => syncVinylNoise(!player.release && player.playing && !player.loading);
 player.addEventListener('state', () => { renderMini(); markPlaying(main); noiseOn(); });
 player.addEventListener('time', () => {
   if (isPlayerOpen()) return; // the mini player is hidden under the full one
@@ -395,7 +395,7 @@ player.addEventListener('error', (e) => {
   const reason = e.detail?.reason || ''; // the player has already asked the server why
   toast(t(reason === 'server' ? 'why_server' : WHY.includes(reason) ? 'why_' + reason : 'toast_unavailable'), 'error');
 });
-document.addEventListener('play-release', e => podcasts.playRelease(e.detail, navApi));
+player.openRelease = (track, state) => podcasts.playRelease(track, navApi, state);
 player.addEventListener('offline-miss', () => toast(t('offline_miss'), 'error'));
 // the network went away: say once that what is saved keeps playing
 addEventListener('offline', () => { if (settings.offlineLikes) toast(t('offline_now'), 'done'); });

@@ -106,8 +106,13 @@ class SettingsIn(BaseModel):
     value: dict
 
 
+class QueueTrack(TrackIn):
+    official_player: bool = False
+    release_id: str = Field(default="", pattern=r"^(?:MPRE[A-Za-z0-9_-]{5,60})?$")
+
+
 class QueueIn(BaseModel):
-    tracks: list[TrackIn] = Field(max_length=500)
+    tracks: list[QueueTrack] = Field(max_length=500)
     index: int = Field(ge=0, le=499)
     time: float = Field(default=0, ge=0, le=36000)  # where in the current track, in the song's own seconds
     shuffle: bool = False
