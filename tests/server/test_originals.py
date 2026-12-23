@@ -169,3 +169,37 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         for query in ('The Beatles Come Together', 'Come Together — The Beatles'):
             self.assertEqual(sources.exact_results(query, tracks, other), (tracks, []))
         self.assertFalse(sources.same_recording(tracks[0], 'The Beatles', 'Come Together', 260))
+
+    async def test_exact_album_does_not_wait_for_an_unrelated_catalog(self):
+        from server import api
+
+        album = dict(id=self.vid, artist="The Beatles", title="Yesterday (Remastered 2009)",
+                     artist_id="band", release_id="album", duration=126)
+        artist = dict(id="band", name="The Beatles")
+        waiting, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def slow_catalog(query):
+            waiting.set()
+            await release.wait()
+            finished.set()
+            return [dict(id="rt.1", artist="Other", title="Yesterday", duration=120)]
+
+        with (patch.object(music, "search", return_value=[album]),
+              patch.object(music, "search_artists", return_value=[artist]),
+              patch.object(music, "search_more", slow_catalog)):
+            try:
+                result = await asyncio.wait_for(api.search("The Beatles Yesterday", user={"id": -126}), 1)
+                self.assertEqual(result["tracks"], [{**album, "official_player": True}])
+                self.assertEqual(result["artists"], [artist])
+                self.assertFalse(result["more"] or result["partial"])
+                preview = await api.search("The Beatles Yesterday", type="tracks", user={"id": -126}, preview=True)
+                self.assertEqual(preview["tracks"], result["tracks"])
+                self.assertFalse(preview["partial"])
+                self.assertTrue(waiting.is_set())
+                self.assertFalse(finished.is_set())
+            finally:
+                release.set()
+            await asyncio.wait_for(finished.wait(), 1)
+            for query in ("Yesterday", "The Beatles Yesterday (Remastered 2015)"):
+                result = await api.search(query, user={"id": -126})
+                self.assertEqual(result["more"][0]["id"], "rt.1")

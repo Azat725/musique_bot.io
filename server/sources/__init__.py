@@ -66,11 +66,11 @@ def same_recording(meta: dict, artist: str, title: str, duration: float) -> bool
                 abs(target - duration) <= min(8, max(3, target * .03)))
 
 
-def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
+def exact_candidate(query: str, candidates) -> dict | None:
     wanted = words(query)
     # A bare query should still find a labelled studio remaster. Never strip
     # edition information when substituting audio or matching an explicit release.
-    for candidate in (*tracks, *other):
+    for candidate in candidates:
         artist, title = words(candidate['artist']), words(candidate['title'])
         if not artist or not title:
             continue
@@ -80,14 +80,23 @@ def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
             base = words(re.sub(r"\s*[(\[]remastered(?: | - )?\d{4}[)\]]$", "", candidate['title'], flags=re.I))
             if wanted not in (artist + base, base + artist):
                 continue
-        if candidate.get('release_id'):
-            # Exact album matches take precedence over uploads with unverifiable attribution.
-            return [t for t in tracks if t.get('release_id') and t.get('artist_id') == candidate.get('artist_id')
-                    and words(t['title']) == title and words(t['artist']) == artist], []
-        def matches(track):
-            return track['id'] == candidate['id'] or same_recording(candidate, track['artist'], track['title'], track['duration'])
-        return [track for track in tracks if matches(track)], [track for track in other if matches(track)]
-    return tracks, other
+        return candidate
+    return None
+
+
+def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
+    candidate = exact_candidate(query, (*tracks, *other))
+    if not candidate:
+        return tracks, other
+    if candidate.get('release_id'):
+        # Exact album matches take precedence over uploads with unverifiable attribution.
+        artist, title = words(candidate['artist']), words(candidate['title'])
+        return [t for t in tracks if t.get('release_id') and t.get('artist_id') == candidate.get('artist_id')
+                and words(t['title']) == title and words(t['artist']) == artist], []
+
+    def matches(track):
+        return track['id'] == candidate['id'] or same_recording(candidate, track['artist'], track['title'], track['duration'])
+    return [track for track in tracks if matches(track)], [track for track in other if matches(track)]
 
 
 async def search(query: str) -> list[dict]:

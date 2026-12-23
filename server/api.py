@@ -361,18 +361,23 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
     if type == "all":
         jobs.append(music.search_artists(q))
     tasks = [asyncio.create_task(job) for job in jobs]
-    pending = set(tasks)
-    if preview:
-        while pending:
-            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-            if any(not task.exception() and task.result() for task in done):
-                break
-    ready = [task for task in tasks if task not in pending] if preview else tasks
-    values = await asyncio.gather(*ready, return_exceptions=True)
-    completed = dict(zip(ready, values))
-    results = [completed.get(task, []) for task in tasks]
-    for task in pending if preview else ():
+    # Shared searches can outlive a preview or a disconnected client.
+    for task in tasks:
         task.add_done_callback(lambda finished: finished.exception() if not finished.cancelled() else None)
+    pending = set(tasks)
+    partial = False
+    while pending:
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        # A confirmed album match excludes all secondary hits. Let their
+        # shared lookup finish caching without blocking this response.
+        if pending == {tasks[1]} and not tasks[0].exception():
+            candidate = sources.exact_candidate(q[:200], tasks[0].result())
+            if candidate and candidate.get("release_id"):
+                break
+        if preview and pending and any(not task.exception() and task.result() for task in done):
+            partial = True
+            break
+    results = [[] if task in pending else task.exception() or task.result() for task in tasks]
     if all(isinstance(result, Exception) for result in results):
         raise HTTPException(503, 'search unavailable')
     results = [[] if isinstance(result, Exception) else result for result in results]
@@ -380,7 +385,7 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
     # Do not mutate shared search results. A warm original may arrive between requests.
     tracks = [{**track, "official_player": True} if track.get("release_id")
               and music.original_key(track["id"]) not in music._files else track for track in tracks]
-    return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": bool(preview and pending)}
+    return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": partial}
 
 
 @app.get("/api/why/{vid}")
