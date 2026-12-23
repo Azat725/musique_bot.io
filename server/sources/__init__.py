@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 import httpx
@@ -88,10 +89,29 @@ def exact_candidate(query: str, candidates) -> dict | None:
     return None
 
 
+def _display_words(text: str) -> list[str]:
+    # Only for ranking. Keep non-Latin letters, including Cyrillic й, distinct.
+    text = re.sub(r"(?<=\w)['’](?=\w)", "", text)
+    return words("".join(unicodedata.normalize("NFD", c)[0] if unicodedata.name(c, "").startswith("LATIN ") else c
+                         for c in text))
+
+
+def album_suggestion(wanted: list[str], track: dict) -> bool:
+    """A spelling variant or dated remaster can rank higher but cannot replace audio."""
+    if not track.get("release_id") or alternate(track["title"]) or alternate(track["artist"]):
+        return False
+    artist = _display_words(track["artist"])
+    title = _display_words(re.sub(
+        r"\s*[(\[](?:(?:19|20)\d{2} remaster(?:ed)?|remasteris[ée] en (?:19|20)\d{2})[)\]]$",
+        "", track["title"], flags=re.I))
+    return bool(artist and title and wanted in (artist + title, title + artist))
+
+
 def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
     candidate = exact_candidate(query, (*tracks, *other))
     if not candidate:
-        return tracks, other
+        wanted = _display_words(query)
+        return sorted(tracks, key=lambda t: not album_suggestion(wanted, t)), other
     if candidate.get('release_id'):
         # Exact album matches take precedence over uploads with unverifiable attribution.
         artist, title = words(candidate['artist']), words(candidate['title'])

@@ -219,3 +219,18 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         for q in ('Other Mi Mi Mi', 'Mi Mi Mi', 'SEREBRO Mi Mi Mi Live'):
             self.assertIsNone(sources.exact_candidate(q, [song]))
         self.assertIsNone(sources.exact_candidate('SEREBRO Mi Mi Mi', [dict(song, release_id='')]))
+
+    def test_display_variants_do_not_relax_recording_identity(self):
+        for artist, title, query in [
+            ('Edith Piaf', "Hymne à l'amour", "Édith Piaf Hymne à l'amour"),
+            ('Fools Garden', 'Lemon Tree', "Fool's Garden Lemon Tree"),
+            ('Kraftwerk', 'Autobahn (2009 Remaster)', 'Kraftwerk Autobahn'),
+            ('France Gall', "Ella, elle l'a (Remasterisé en 2004)", "France Gall Ella, elle l'a"),
+        ]:
+            album = dict(id='original', artist=artist, title=title, duration=200, release_id='album')
+            wrong = dict(album, id='other', artist='Someone else')
+            self.assertIsNone(sources.exact_candidate(query, [album]))
+            self.assertEqual(sources.exact_results(query,[wrong, album],[])[0], [album, wrong])
+            for suffix in (' Live', ' (2010 Remaster)', ' Cover'):
+                self.assertEqual(sources.exact_results(query+suffix,[wrong, album],[])[0], [wrong, album])
+        self.assertFalse(sources.same_recording(album, artist, "Ella, elle l'a", 200))
