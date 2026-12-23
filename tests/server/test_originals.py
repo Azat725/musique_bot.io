@@ -234,3 +234,11 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
             for suffix in (' Live', ' (2010 Remaster)', ' Cover'):
                 self.assertEqual(sources.exact_results(query+suffix,[wrong, album],[])[0], [wrong, album])
         self.assertFalse(sources.same_recording(album, artist, "Ella, elle l'a", 200))
+
+    def test_external_literal_hit_does_not_hide_a_separate_album_choice(self):
+        for artist, credit in [("Fool's Garden", "Fools Garden"), ("Singer", "Singer, Choir")]:
+            other = dict(id='rt.1', title='Song', artist=artist, duration=215)
+            album = dict(other, id=self.vid, artist=credit, release_id='album', duration=175)
+            unrelated = [dict(album, artist='Choir, Singer'), dict(album, title='Song (Cover)')]
+            self.assertEqual(sources.exact_results(artist+' Song', unrelated+[album], [other]), ([album], [other]))
+            self.assertFalse(sources.same_recording(other, credit, 'Song', 175))

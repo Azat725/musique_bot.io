@@ -104,7 +104,12 @@ def album_suggestion(wanted: list[str], track: dict) -> bool:
     title = _display_words(re.sub(
         r"\s*[(\[](?:(?:19|20)\d{2} remaster(?:ed)?|remasteris[ée] en (?:19|20)\d{2})[)\]]$",
         "", track["title"], flags=re.I))
-    return bool(artist and title and wanted in (artist + title, title + artist))
+    if artist and title and wanted in (artist + title, title + artist):
+        return True
+    # A primary artist can have additional credits. Keep all names and the
+    # exact title visible, and never use this rule to substitute a recording.
+    lead, sep, _ = track["artist"].partition(", ")
+    return bool(sep and words(lead) and title and wanted == _display_words(lead) + _display_words(track["title"]))
 
 
 def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
@@ -120,7 +125,13 @@ def exact_results(query: str, tracks: list, other: list) -> tuple[list, list]:
 
     def matches(track):
         return track['id'] == candidate['id'] or same_recording(candidate, track['artist'], track['title'], track['duration'])
-    return [track for track in tracks if matches(track)], [track for track in other if matches(track)]
+    primary = [track for track in tracks if matches(track)]
+    if not primary:
+        # A literal title from a secondary catalog must not hide a studio
+        # suggestion. It remains a separate choice with its own video ID.
+        wanted = _display_words(query)
+        primary = [track for track in tracks if album_suggestion(wanted, track)]
+    return primary, [track for track in other if matches(track)]
 
 
 async def search(query: str) -> list[dict]:
