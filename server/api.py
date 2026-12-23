@@ -381,10 +381,10 @@ _reviewed = _reviewed_pairs()
 
 
 def _playable_tracks(tracks):
-    # Do not mutate shared search results. A warm original may arrive between requests.
+    # Do not mutate shared search results. Cache presence does not establish rights or recording identity.
     out = []
     for track in tracks:
-        if track.get("release_id") and music.original_key(track["id"]) not in music._files:
+        if track.get("release_id") and music.YT_ID_RE.fullmatch(track["id"]):
             track = {**track, "official_player": True}
             pair = _reviewed.get(track["id"])
             if (pair and pair["release"] == track["release_id"] and
@@ -879,13 +879,11 @@ async def stream(vid: str, request: Request, t: str = "", fx: str = "", q: str =
         raise HTTPException(400, "bad q")
     if audio_only and music.YT_ID_RE.fullmatch(vid):
         # Old queues can lack an album marker. Never start a video download or a metadata-only fallback.
-        path = music._cache_entry(music.original_key(vid))
-        if not path:
-            pair = _reviewed.get(vid)
-            if pair:
-                return await reviewed_audio(vid, pair["release"], t)
-            music.note_failure(vid)
-            raise HTTPException(404, "original unavailable")
+        pair = _reviewed.get(vid)
+        if pair:
+            return await reviewed_audio(vid, pair["release"], t)
+        music.note_failure(vid)
+        raise HTTPException(404, "original unavailable")
     try:
         early = None
         if q == "save":

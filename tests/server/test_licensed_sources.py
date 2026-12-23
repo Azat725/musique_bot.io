@@ -123,9 +123,12 @@ class LicensedSources(unittest.IsolatedAsyncioTestCase):
         from server import api, music
         vid = 'abcdefghijk'
         with (patch.object(api.auth, 'check_stream_token', return_value=True),
-              patch.object(music, '_cache_entry', return_value=None),
+              patch.object(music, '_cache_entry', return_value=Path('unverified.mp3')),
               patch.object(music, '_why', {}), patch.object(api, '_reviewed', {}),
               patch.object(music, 'play_file') as play):
+            album = dict(id=vid, release_id='MPREb_123456', artist='Artist', title='Song', duration=80)
+            with patch.object(music, '_files', {music.original_key(vid): Path('unverified.mp3')}):
+                self.assertEqual(api._playable_tracks([album]), [dict(album, official_player=True)])
             with self.assertRaises(api.HTTPException) as error:
                 await api.stream(vid, None, t='test', audio_only=True)
             self.assertEqual(error.exception.status_code, 404)

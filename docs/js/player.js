@@ -1,11 +1,14 @@
 import { api } from './api.js';
 import { heard, onSettings, phonoMode, radioMode, settings } from './store.js';
-import { audioUrl as savedUrl, isSaved } from './offline.js';
+import { audioUrl as savedUrl, isSaved as stored } from './offline.js';
 import { receiver } from './radio.js';
 
 export const RATES = { slow: 0.85, normal: 1, fast: 45 / (100 / 3) }; // fast = 1.35: a 45 rpm record played at 45 instead of 33⅓
 const PLAIN = 'normal-off';
-const official = track => track.official_player && track.release_id && /^[A-Za-z0-9_-]{11}$/.test(track.id) && !isSaved(track.id);
+// A legacy local copy indexed by video ID alone has no verified provenance.
+const videoID = id => /^[A-Za-z0-9_-]{11}$/.test(id);
+const isSaved = id => !videoID(id) && stored(id);
+const official = track => track.official_player && track.release_id && videoID(track.id);
 
 /** The sound chosen in the Sound sheet as the server names it: "<speed>-<reverb>", e.g. "slow-hall". */
 const chosenFx = () => `${RATES[settings.speed] ? settings.speed : 'normal'}-${['room', 'hall'].includes(settings.reverb) ? settings.reverb : 'off'}`;
