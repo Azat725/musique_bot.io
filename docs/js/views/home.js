@@ -14,6 +14,29 @@ function greeting() {
   return name ? `${hello}, ${name}` : hello;
 }
 
+function lovingHeart(root) {
+  const button = h(`<button type="button" class="loving-heart" aria-label="${esc(t('loving_open'))}">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.5 17C4 14 2 11 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-6 10-10 13l-4.5-4 1-8 3.5 6 3.5-6 1 8"/>
+    </svg>
+  </button>`);
+  const note = h('<span class="loving-note" role="status"></span>');
+  root.querySelector('.hero').append(button, note);
+  let timer;
+  button.addEventListener('click', () => {
+    note.textContent = t('loving_note');
+    clearTimeout(timer);
+    timer = setTimeout(() => { note.textContent = ''; }, 2400);
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      button.querySelector('svg').animate?.(
+        [{ transform: 'scale(1)' }, { transform: 'scale(1.16)' }, { transform: 'scale(1)' }],
+        { duration: 320, easing: 'ease-in-out' });
+    }
+  });
+  return () => { clearTimeout(timer); button.remove(); note.remove(); };
+}
+
 function cards(tracks) {
   const buttons = tracks.map(tr => `<button class="card">
       ${cover(tr.cover, 'card__cover', 400)}
@@ -52,7 +75,15 @@ export async function render(_, nav) {
   const body = root.querySelector('.home__body');
   const title = root.querySelector('.hero__title');
   const scope = viewScope(root);
-  scope.keep(onSettings(() => { if (title.textContent !== greeting()) title.textContent = greeting(); }));
+  let removeHeart;
+  function syncHeader() {
+    if (title.textContent !== greeting()) title.textContent = greeting();
+    if (settings.colorTheme === 'loving') removeHeart ??= lovingHeart(root);
+    else if (removeHeart) { removeHeart(); removeHeart = null; }
+  }
+  syncHeader();
+  scope.keep(onSettings(syncHeader));
+  scope.keep(() => removeHeart?.());
   body.append(h(loader()));
 
   let data; try { data = await api.home(); } catch(error) { root.dispose(); throw error; }

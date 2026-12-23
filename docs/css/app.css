@@ -981,6 +981,19 @@ body.has-mini.player-open .toast, body.player-open .toast {
 }
 
 :root[data-theme="loving"] { --font-serif: ui-rounded, 'Arial Rounded MT Bold', var(--font-sans); }
+[data-theme="loving"] .hero { position: relative; }
+[data-theme="loving"] .loving-heart {
+  position: absolute; right: 0; top: var(--s3); width: 44px; height: 44px;
+  display: grid; place-items: center; color: var(--accent-text); border-radius: 50%;
+}
+[data-theme="loving"] .loving-note { font: 500 15px/1.3 var(--font-sans); color: var(--accent-text); }
+[data-theme="loving"] .hero:has(.loving-note:not(:empty)) .hero__title { visibility: hidden; }
+[data-theme="loving"] .loving-note { position: absolute; bottom: 6px; }
+@media (min-width: 1000px) {
+  [data-theme="loving"] .hero__title { max-width: calc(100% - 44px); }
+  [data-theme="loving"] .loving-heart { top: calc(50% - 22px); }
+  [data-theme="loving"] .loving-note { bottom: auto; top: 50%; transform: translateY(-50%); }
+}
 :root[data-theme-font="loving"] { --font-serif: 'Nunito', ui-rounded, var(--font-sans); }
 :root[data-theme-font="winter"] { --font-serif: 'PT Serif', Georgia, serif; }
 :root:not([data-theme="winter"]) .group__item:has([data-toggle="winterSnow"]) { display: none; }
