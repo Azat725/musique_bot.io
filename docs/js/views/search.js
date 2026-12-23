@@ -150,6 +150,7 @@ export async function render() {
   }
 
   async function run(q, remember = false) {
+    clearTimeout(timer); // A suggestion or mode selection supersedes the pending typed query.
     q = q.trim();
     clear.hidden = !q;
     if (!q) { seq++; inflight?.abort(); status.replaceChildren(); body.removeAttribute('aria-busy'); last = null; showIdle(); return; }
@@ -204,7 +205,7 @@ export async function render() {
     }
     if (e.key === 'Escape') { hideSuggest(); return; }
     if (e.key === 'Enter' && activeSuggestion >= 0 && rows[activeSuggestion]) { e.preventDefault(); rows[activeSuggestion].click(); return; }
-    if (e.key === 'Enter') { clearTimeout(timer); hideSuggest(); run(input.value, true); input.blur(); }
+    if (e.key === 'Enter') { hideSuggest(); run(input.value, true); input.blur(); }
   });
   input.addEventListener('blur', () => {
     hideSuggest();

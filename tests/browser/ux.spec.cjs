@@ -76,13 +76,25 @@ test('saved looks are put back on in one tap',async({page})=>{
 });
 test('search suggestions support keyboard; results survive a failed refresh and retry',async({page})=>{
   await boot(page); await page.locator('[data-tab="search"]').click();
+  // Choose a suggestion between the 200 ms completion and 350 ms search timers.
+  await page.clock.install({time:new Date('2026-02-01T10:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-02-01T10:00:01Z'));
+  const queries=[];
+  page.on('request',request=>{
+    const url=new URL(request.url());
+    if(url.pathname==='/api/search') queries.push(url.searchParams.get('q'));
+  });
   const input=page.locator('input[role="combobox"]'); await input.fill('Miles');
+  await page.clock.runFor(220);
   await expect(page.locator('.suggest__item').first()).toBeVisible(); await input.press('ArrowDown');
   await expect(input).toHaveAttribute('aria-activedescendant','suggestion-0');await input.press('Enter');
   await expect(page.locator('.search__body .track')).toHaveCount(12);
+  await page.clock.runFor(400);
+  await page.clock.resume();
   await page.route('**/api/search?**',route=>route.fulfill({status:503,json:{}}));
   await input.fill('new query');await expect(page.locator('.search__status')).toContainText('Could not load');
   await expect(page.locator('.search__body .track')).toHaveCount(12);
+  expect(queries).toEqual(['Miles Davis','new query']);
   await page.unroute('**/api/search?**');await page.getByRole('button',{name:'Retry',exact:true}).click();
   await expect(page.locator('.search__status')).toBeEmpty();
 });
