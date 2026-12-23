@@ -8,7 +8,7 @@ import { confirmSheet, esc, fmt, h, icon, loader, sheet, toast } from '../ui.js'
 const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const storageKey = () => 'musique.podcasts.' + api.user?.id;
 let library, media, episode, mini, visible, timer, deadline = 0, lastSaved = 0;
-let status = '', retryTimer = 0;
+let status = '', retryTimer = 0, wantsPlayback = false;
 
 function readLibrary() {
   let saved;
@@ -58,8 +58,7 @@ function setTimer(minutes) {
 
 function checkTimer() {
   if (deadline && Date.now() >= deadline) {
-    clearTimeout(retryTimer);
-    media?.pause();
+    pauseMedia();
     setTimer(0);
   }
 }
@@ -75,7 +74,7 @@ function lockScreen() {
     return;
   }
   if (window.MediaMetadata) session.metadata = new MediaMetadata({ title: episode.title, artist: episode.show });
-  const actions = { play: playMedia, pause: () => media.pause(), seekto: e => seek(e.seekTime),
+  const actions = { play: playMedia, pause: pauseMedia, seekto: e => seek(e.seekTime),
     previoustrack: () => seek(position() - 15), nexttrack: () => seek(position() + 30) };
   for (const [key, fn] of Object.entries(actions)) {
     try { session.setActionHandler(key, fn); } catch {}
@@ -84,7 +83,7 @@ function lockScreen() {
 
 function sync() {
   if (!mini) return;
-  const playing = media && !media.paused;
+  const playing = media && (!media.paused || (media.error && wantsPlayback));
   const label = t(playing ? 'pod_pause' : 'play');
   const showMini = !!episode && !visible;
   document.body.classList.toggle('pod-mini-on', showMini);
@@ -161,11 +160,22 @@ function stop() {
   lockScreen();
 }
 
+function pauseMedia() {
+  wantsPlayback = false;
+  clearTimeout(retryTimer);
+  media?.pause();
+  status = '';
+  sync();
+}
+
 function playMedia() {
+  if (media?.error) { start(episode, watching()); return; }
+  wantsPlayback = true;
   if (player.playing) player.toggle();
   const current = media;
   current.play().catch(error => {
-    if (media !== current || error.name === 'AbortError') return;
+    if (media !== current || error.name === 'AbortError' || current.error?.code === 2) return;
+    wantsPlayback = false;
     status = 'pod_error';
     sync();
   });
@@ -173,9 +183,8 @@ function playMedia() {
 
 function toggle() {
   if (!media) return;
-  if (media.error) start(episode, watching());
-  else if (media.paused) playMedia();
-  else media.pause();
+  if (media.error ? !wantsPlayback : media.paused) playMedia();
+  else pauseMedia();
 }
 
 // Keep one visible iframe mounted across tab changes. Moving an iframe reloads it on iOS.
@@ -255,6 +264,7 @@ function start(item, video = !!item.video, play = true, retries = 0) {
   release();
   episode = { ...item, time: item === episode ? item.time : savedEpisode(item)?.time ?? item.time ?? 0 };
   const current = media = document.createElement(video ? 'video' : 'audio');
+  wantsPlayback = play;
   current.playsInline = true;
   current.preload = 'metadata';
   const on = (name, fn) => current.addEventListener(name, () => { if (current === media) fn(); });
@@ -264,14 +274,14 @@ function start(item, video = !!item.video, play = true, retries = 0) {
   on('ended', () => { remember(); setTimer(0); });
   on('waiting', () => { status = 'pod_buffering'; sync(); });
   on('error', () => {
-    if (current.error?.code === 2 && play && retries < 2) {
+    if (current.error?.code === 2 && wantsPlayback && retries < 2) {
       episode.time = current.currentTime || episode.time;
       status = 'pod_buffering';
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
         if (media === current) start(episode, video, true, retries + 1);
       }, retries ? 4500 : 1500);
-    } else status = 'pod_error';
+    } else if (wantsPlayback) { wantsPlayback = false; status = 'pod_error'; }
     sync();
   });
   on('timeupdate', () => {

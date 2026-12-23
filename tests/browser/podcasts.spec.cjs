@@ -166,3 +166,18 @@ test('a publisher network failure restores playback at the interrupted position'
   });
   await expect.poll(() => page.evaluate(() => window.played !== window.interrupted && window.played.currentTime)).toBe(53);
 });
+
+test('pausing during a network retry never restarts the episode', async ({page}) => {
+  await boot(page, 'en', 'light');
+  await page.locator('#pod-q').fill(show.url);
+  await page.locator('#pod-q').press('Enter');
+  await page.locator('.pod-row').last().click();
+  await page.evaluate(() => {
+    const a = window.interrupted = window.played;
+    Object.defineProperty(a, 'error', {value:{code:2}});
+    a.dispatchEvent(new Event('error'));
+  });
+  await page.locator('.pod-controls [data-pod-play]').click();
+  await page.waitForTimeout(1800);
+  expect(await page.evaluate(() => window.played === window.interrupted && window.played.paused)).toBe(true);
+});
