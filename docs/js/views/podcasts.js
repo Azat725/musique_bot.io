@@ -261,7 +261,15 @@ export function playRelease(track, nav, state, openPlayer) {
     if (!active()) return;
     player.closeRelease();
     const restricted = event?.data === 101 || event?.data === 150;
-    toast(t(restricted ? 'release_restricted' : 'release_error'), 'error');
+    toast(t(restricted ? 'release_restricted' : 'release_error'), 'error', {
+      label: 'YouTube',
+      run() {
+        const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(track.id);
+        const tg = window.Telegram?.WebApp;
+        if (tg?.initData && tg.openLink) tg.openLink(url);
+        else window.open(url, '_blank', 'noopener');
+      },
+    });
   };
   const timeout = setTimeout(failed, 15000);
   const play = () => {

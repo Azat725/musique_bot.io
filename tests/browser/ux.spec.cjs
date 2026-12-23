@@ -777,6 +777,7 @@ test('blocked autoplay and restricted embeds keep the requested release selected
   await page.locator('[data-mini-play]').click();
   await page.evaluate(() => window.currentYT.events.onError({data:150}));
   await expect(page.locator('.toast').last()).toContainText('disabled playback');
+  await expect(page.locator('.toast__action')).toHaveText('YouTube');
   await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
   await expect(page.locator('.pod-youtube iframe')).toHaveCount(0);
   await page.locator('[data-mini-next]').click();
