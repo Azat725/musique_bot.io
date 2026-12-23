@@ -820,3 +820,40 @@ test('YouTube error 5 keeps the exact release, progress and queue after the toas
     return [player.index,player.time,player.playing,player.queue.map(t => t.id)];
   })).toEqual([0,43,true,[song.id,tracks[1].id]]);
 });
+
+test('reviewed audio only starts after error 5 and retains the album queue', async ({page}) => {
+  await mockYouTube(page);
+  const album = {...tracks[0], id:'NrgmdOz227I', release_id:'MPREb_Cn67yAcHym7', official_player:true, reviewed_backup:true};
+  const other = {...tracks[0], id:'au.Ab12'};
+  await boot(page, {}, {'/api/search':{tracks:[album,tracks[1]], more:[other], artists:[]}});
+  const requests = [];
+  await page.route('**/api/reviewed/**', async route => {
+    requests.push(new URL(route.request().url()).pathname);
+    if (requests.length > 1) return route.fulfill({status:404});
+    const wav = Buffer.alloc(44 + 8000 * 60, 128);
+    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+    [16, 65537, 8000, 8000, 524289].forEach((n,i) => wav.writeUInt32LE(n,16+i*4));
+    wav.write('data',36); wav.writeUInt32LE(wav.length-44,40);
+    return route.fulfill({contentType:'audio/wav',body:wav});
+  });
+  await page.locator('[data-tab="search"]').click();
+  await page.locator('input[role="combobox"]').fill('Song');
+  await expect(page.locator('.search__body .track')).toHaveCount(3);
+  await page.locator('.search__body .track__title').first().click();
+  await page.waitForFunction(() => window.currentYT);
+  expect(requests).toEqual([]);
+  const fail = () => page.evaluate(() => {
+    window.currentYT.time = 43;
+    window.currentYT.events.onStateChange({data:1});
+    window.currentYT.events.onError({data:5});
+  });
+  await fail();
+  await page.waitForFunction(async () => (await import('/js/player.js')).player.audio.currentTime === 43);
+  expect(requests).toEqual(['/api/reviewed/NrgmdOz227I/MPREb_Cn67yAcHym7']);
+  await expect(page.locator('.release-recovery')).toHaveCount(0);
+  await expect(page.locator('#mini')).toHaveAttribute('data-id', album.id);
+  await page.evaluate(async () => (await import('/js/player.js')).player.audio.dispatchEvent(new Event('error')));
+  await expect(page.locator('.release-recovery')).toBeVisible();
+  await page.locator('.release-recovery [data-next]').click();
+  await expect(page.locator('#mini')).toHaveAttribute('data-id', tracks[1].id);
+});

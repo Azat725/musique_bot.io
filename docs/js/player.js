@@ -88,6 +88,7 @@ class Player extends EventTarget {
     on('error', () => {
       this.finishCrossfade();
       if (!this.current) return;
+      if (this._backup) { this._backup.failed(); return; }
       if (this._standby) { this.loading = false; this._state(); return; } // a restored queue that cannot load yet: wait for play, never move on by itself
       if (!navigator.onLine) { this._waitOnline(); return; }
       if (this.fx !== PLAIN && this._plainFor !== this.current.id) { // no rendering for it: play it as it is
@@ -246,7 +247,7 @@ class Player extends EventTarget {
 
   // Wait out rapid skips. Queue edits can change the next track during playback.
   _prepareAhead() {
-    if (!navigator.onLine || this.audio.paused || this.loading || this._resume ||
+    if (this._backup || !navigator.onLine || this.audio.paused || this.loading || this._resume ||
         this.repeat === 'one' || this.stopAfter || this.time < 4) return;
     const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
     if (!track || official(track) || track.id === this.current?.id) return;
@@ -265,7 +266,7 @@ class Player extends EventTarget {
   /** Fetch only the immediate successor into the spare element, close to the end of the song. */
   _checkFade() {
     const seconds = this._fadeSeconds(), a = this.audio;
-    if (!seconds || this._fade || this._resume || a.paused || a.seeking || this.loading || this.stopAfter || this.repeat === 'one') return;
+    if (this._backup || !seconds || this._fade || this._resume || a.paused || a.seeking || this.loading || this.stopAfter || this.repeat === 'one') return;
     const left = a.duration - a.currentTime;
     if (!Number.isFinite(left) || left <= 0 || left > seconds + 12 || a.volume !== (this.baseVolume ?? 1)) return;
     const track = this.queue[this.index + 1] || (this.repeat === 'all' && this.queue[0]);
@@ -343,7 +344,8 @@ class Player extends EventTarget {
     this.fx = fx;
     this.loading = true;
     this._state();
-    this._audioUrl(tr.id, fx).then((url) => {
+    const source = this._backup ? Promise.resolve(api.reviewedUrl(tr)) : this._audioUrl(tr.id, fx);
+    source.then((url) => {
       if (seq !== this._seq) return;
       const a = this.audio;
       a.addEventListener('loadedmetadata', () => {
@@ -351,11 +353,44 @@ class Player extends EventTarget {
         const { time, play } = this._resume;
         this._resume = null;
         a.currentTime = Math.max(0, time / this.rate);
-        if (play) a.play().catch(() => { if (seq === this._seq) { this.loading = false; this._state(); } });
+        if (play) a.play().catch(() => {
+          if (seq !== this._seq) return;
+          if (this._backup) this._backup.failed();
+          else { this.loading = false; this._state(); }
+        });
       }, { once: true });
       a.src = url;
     }).catch(() => { if (seq === this._seq) this.audio.dispatchEvent(new Event('error')); });
     this._emit('fx');
+  }
+
+  // The server binds a reviewed full recording to this exact video and release.
+  tryReviewed(onFailure) {
+    if (!this.current?.reviewed_backup || !this.release || this.release.controls ||
+        document.hidden || !navigator.onLine || api.usesBlob) return false;
+    const state = this.release;
+    this.release = null;
+    this._standby = false;
+    this._resume = { time: state.time, play: true };
+    const backup = this._backup = { failed: () => {
+      if (this._backup !== backup) return;
+      state.time = this.time || state.time;
+      this._backup = this._resume = null;
+      this.release = state;
+      this.loading = false;
+      this._seq++;
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this._state();
+      onFailure();
+    }};
+    this._reload();
+    const seq = this._seq;
+    setTimeout(() => {
+      if (this._seq === seq && this._resume?.play) backup.failed();
+    }, 20000);
+    return true;
   }
 
   // Keep the queue and last known position when the visible player is closed.
@@ -424,6 +459,7 @@ class Player extends EventTarget {
   restore({ tracks, index, time = 0, shuffle = false, repeat = 'off' }) {
     if (!tracks?.length) return;
     this.release?.controls?.destroy();
+    this._backup = null;
     this.release = null;
     this.finishCrossfade();
     this._warm = null;
@@ -519,6 +555,7 @@ class Player extends EventTarget {
     if (!tr) return;
     this.finishCrossfade();
     this.release?.controls?.destroy();
+    this._backup = null;
     this.release = null;
     const warm = this._warm;
     this._warm = null;

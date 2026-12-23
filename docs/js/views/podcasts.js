@@ -301,6 +301,7 @@ export function playRelease(track, nav, state, openPlayer) {
     if (!active()) return;
     player.closeRelease();
     const restricted = event?.data === 101 || event?.data === 150;
+    if (event?.data === 5 && player.tryReviewed(() => showRecovery(track, false))) return;
     showRecovery(track, restricted);
   };
   const timeout = setTimeout(failed, 15000);

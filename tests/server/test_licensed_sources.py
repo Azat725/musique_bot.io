@@ -62,3 +62,59 @@ class LicensedSources(unittest.IsolatedAsyncioTestCase):
             path = openverse.download(openverse._track(OV | dict(duration=32000))[1], base)
             self.assertEqual(path.name, "ov.123.mp3")
             self.assertIn(b"creativecommons.org/licenses/by/3.0/", path.read_bytes())
+
+    async def test_parallel_preview_keeps_album_and_only_offers_independent_matches(self):
+        import asyncio
+        from server import api, music
+        album = dict(id='abcdefghijk', release_id='MPREb_123456', artist='Artist', title='Song', duration=100)
+        independent = audius._track(AU)[0]
+        ready = asyncio.Event()
+
+        async def late(q):
+            await ready.wait()
+            return [independent, dict(independent, artist='Other'), dict(independent, duration=32),
+                    dict(independent, title='Song (Live)'), dict(independent, id='rt.1')]
+
+        with (patch.object(music, 'search', return_value=[album]), patch.object(music, 'search_more', late),
+              patch.object(api, '_reviewed', {})):
+            async def query(preview):
+                return await api.search('Artist Song', 'tracks', {'id': -987}, preview, alternatives=True)
+            try:
+                first = await asyncio.wait_for(query(True), 1)
+                self.assertTrue(first['partial'])
+                self.assertEqual(first['tracks'], [dict(album, official_player=True)])
+            finally:
+                ready.set()
+            final = await query(False)
+            self.assertEqual(final['tracks'], first['tracks'])
+            self.assertEqual(final['more'], [independent])
+
+    async def test_reviewed_pair_requires_release_evidence_and_pinned_bytes(self):
+        import hashlib
+        import json
+        from server import api, music
+        album = dict(id='abcdefghijk', release_id='MPREb_123456', artist='Artist', title='Song', duration=100)
+        pair = dict(video=album['id'], release=album['release_id'], artist='Artist', title='Song', duration=100,
+                    source='au.Ab12', sha256=hashlib.sha256(b'approved').hexdigest(), evidence='publisher master')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, 'DATA_DIR', Path(tmp)):
+            manifest = Path(tmp) / 'reviewed-recordings.json'
+            manifest.write_text(json.dumps([dict(pair, evidence=''), dict(pair, source='rt.12')]))
+            self.assertFalse(api._reviewed_pairs())
+            manifest.write_text(json.dumps([pair]))
+            audio = Path(tmp) / 'au.Ab12.mp3'
+            audio.write_bytes(b'approved')
+            with (patch.object(api, '_reviewed', api._reviewed_pairs()), patch.object(music, '_files', {}),
+                  patch.object(api.auth, 'check_stream_token', return_value=True),
+                  patch.object(sources, 'active', return_value=[audius]),
+                  patch.object(music, 'ensure_file', return_value=audio) as fetch):
+                self.assertTrue(api._playable_tracks([album])[0]['reviewed_backup'])
+                for field in ('artist', 'title', 'duration', 'release_id'):
+                    self.assertNotIn('reviewed_backup', api._playable_tracks([{**album, field:'different'}])[0])
+                with self.assertRaises(api.HTTPException):
+                    await api.reviewed_audio(pair['video'], 'another')
+                fetch.assert_not_called()
+                self.assertEqual((await api.reviewed_audio(pair['video'], pair['release'])).status_code, 200)
+                fetch.assert_awaited_once_with('au.Ab12')
+                audio.write_bytes(b'changed')
+                with self.assertRaises(api.HTTPException):
+                    await api.reviewed_audio(pair['video'], pair['release'])

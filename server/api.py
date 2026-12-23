@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from functools import lru_cache
 from urllib.parse import quote
 from weakref import WeakSet
 
@@ -356,14 +357,45 @@ async def recommend(user=User, seed: str = ""):
     return {"tracks": _playable_tracks(await music.recommend(history))}
 
 
+def _reviewed_pairs():
+    # Operator-reviewed masters only. No search result or client can approve a pair.
+    path = config.DATA_DIR / "reviewed-recordings.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return {r["video"]: r for r in rows if isinstance(r, dict)
+                and all(isinstance(r.get(k), str) and r[k].strip() for k in
+                        ("video", "release", "artist", "title", "source", "sha256", "evidence"))
+                and music.YT_ID_RE.fullmatch(r["video"]) and music.ALBUM_ID_RE.fullmatch(r["release"])
+                and re.fullmatch(r"ov\.[0-9]{1,15}|au\.[A-Za-z0-9]{1,40}", r["source"])
+                and re.fullmatch(r"[a-f0-9]{64}", r["sha256"])
+                and type(r.get("duration")) is int and 30 < r["duration"] <= 1800}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError):
+        log.warning("Invalid reviewed recordings file")
+        return {}
+
+
+_reviewed = _reviewed_pairs()
+
+
 def _playable_tracks(tracks):
     # Do not mutate shared search results. A warm original may arrive between requests.
-    return [{**track, "official_player": True} if track.get("release_id")
-              and music.original_key(track["id"]) not in music._files else track for track in tracks]
+    out = []
+    for track in tracks:
+        if track.get("release_id") and music.original_key(track["id"]) not in music._files:
+            track = {**track, "official_player": True}
+            pair = _reviewed.get(track["id"])
+            if (pair and pair["release"] == track["release_id"] and
+                    all(pair[k] == track.get(k) for k in ("artist", "title", "duration"))):
+                track["reviewed_backup"] = True
+        out.append(track)
+    return out
+
 
 
 @app.get("/api/search")
-async def search(q: str = "", type: str = "all", user=User, preview: bool = False):
+async def search(q: str = "", type: str = "all", user=User, preview: bool = False, alternatives: bool = False):
     """type: all (artists, tracks and clips, other sources) | tracks (songs, other sources) | artists."""
     _limit(user, "search")
     if type == "artists":
@@ -379,9 +411,9 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
     partial = False
     while pending:
         done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-        # A confirmed album match excludes all secondary hits. Let their
+        # Legacy clients only show an exact album result. Let their
         # shared lookup finish caching without blocking this response.
-        if pending == {tasks[1]} and not tasks[0].exception():
+        if not alternatives and pending == {tasks[1]} and not tasks[0].exception():
             candidate = sources.exact_candidate(q[:200], tasks[0].result())
             if candidate and candidate.get("release_id"):
                 break
@@ -393,6 +425,10 @@ async def search(q: str = "", type: str = "all", user=User, preview: bool = Fals
         raise HTTPException(503, 'search unavailable')
     results = [[] if isinstance(result, Exception) else result for result in results]
     tracks, other = sources.exact_results(q[:200], results[0], results[1])
+    if alternatives and tracks and tracks[0].get("release_id") and not other and results[1]:
+        # These remain independent choices, never evidence for automatic substitution.
+        other = [t for t in results[1] if t["id"].startswith(("au.", "ov.")) and
+                 sources.same_recording(tracks[0], t["artist"], t["title"], t["duration"])]
     tracks = _playable_tracks(tracks)
     return {"tracks": tracks, "more": other, "artists": results[2][:4] if type == "all" else [], "partial": partial}
 
@@ -792,6 +828,39 @@ def _early_audio(vid: str, request: Request):
 
     return StreamingResponse(chunks(), status_code=206 if match and not unknown else 200, media_type=mime,
                              headers=headers, background=BackgroundTask(close))
+
+
+@lru_cache(maxsize=256)
+def _digest(path, inode, modified, size):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+@app.get("/api/reviewed/{vid}/{release}")
+async def reviewed_audio(vid: str, release: str, t: str = ""):
+    if not auth.check_stream_token(t):
+        raise HTTPException(403)
+    pair = _reviewed.get(vid)
+    if not pair or pair["release"] != release:
+        raise HTTPException(404)
+
+    async def verify():
+        source = pair["source"]
+        provider = sources.PROVIDERS[source.split(".")[0]]
+        if provider not in sources.active():
+            raise LookupError
+        path = await music.ensure_file(source)
+        info = path.stat()
+        if path.suffix != ".mp3" or await asyncio.to_thread(
+                _digest, path, info.st_ino, info.st_mtime_ns, info.st_size) != pair["sha256"]:
+            raise LookupError
+        return path
+
+    try:
+        path = await music._once("reviewed:" + vid, verify)
+    except Exception:
+        raise HTTPException(404, "verified recording unavailable")
+    return _send_file(path)
 
 
 @app.get("/api/stream/{vid}")

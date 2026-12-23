@@ -143,6 +143,7 @@ async def search(query: str) -> list[dict]:
         batches = await asyncio.gather(
             *(asyncio.wait_for(p.search(client, query), SEARCH_TIMEOUT + 1) for p in providers), return_exceptions=True)
     out, seen, refs = [], set(), []
+    # A same-name upload must not displace a separately licensed choice.
     for p, batch in zip(providers, batches):
         if isinstance(batch, BaseException):
             log.info("%s search failed: %s", p.NAME, str(batch)[:120] or type(batch).__name__)
@@ -150,7 +151,7 @@ async def search(query: str) -> list[dict]:
         for track, ref in batch:
             if alternate(track['title']) or alternate(track['artist']):
                 continue
-            key = _key(track)
+            key = (p.PREFIX if p in (audius, openverse) else '', _key(track))
             if key in seen:
                 continue
             seen.add(key)

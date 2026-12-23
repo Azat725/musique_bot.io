@@ -140,6 +140,7 @@ export const api = {
   /** Back to being a guest in this browser (a new, empty guest library). */
   logout() { keepSession(''); },
   /** fx: "<speed>-<reverb>"; anything but plain is a file the server renders (slowed, 45 rpm, reverb). */
+  reviewedUrl: track => `${base}/api/reviewed/${encodeURIComponent(track.id)}/${encodeURIComponent(track.release_id)}?t=${encodeURIComponent(streamToken)}`,
   streamUrl: (id, fx = 'normal-off') => `${base}/api/stream/${id}?t=${encodeURIComponent(streamToken)}${fx === 'normal-off' ? '' : `&fx=${fx}`}`,
   /** Start /api/home during boot; the first home() call takes the request already in flight. */
   preloadHome() { homeRequest = get('/api/home'); homeRequest.catch(() => {}); },
@@ -152,7 +153,7 @@ export const api = {
   podcastSearch: (q, country, signal) => request('POST', '/api/podcasts/search', { q, country }, signal),
   podcastFeed: (url, signal) => request('POST', '/api/podcasts/feed', { url }, signal),
   suggest: (q, signal) => request('GET', `/api/suggest?q=${encodeURIComponent(q)}`, null, signal),
-  search: (q, signal, type = 'all', preview = false) => request('GET', `/api/search?type=${type}&q=${encodeURIComponent(q)}${preview ? '&preview=true' : ''}`, null, signal),
+  search: (q, signal, type = 'all', preview = false) => request('GET', `/api/search?alternatives=true&type=${type}&q=${encodeURIComponent(q)}${preview ? '&preview=true' : ''}`, null, signal),
   collection: (id) => get('/api/collection/' + encodeURIComponent(id)),
   artist: (id) => get('/api/artist/' + encodeURIComponent(id)),
   findArtist: (name) => get('/api/artist?name=' + encodeURIComponent(name)),
