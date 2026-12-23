@@ -162,6 +162,9 @@ export async function render() {
     try {
       let response = await api.search(q, inflight.signal, m, true);
       if (my !== seq) return;
+      // The completion popup covers the first results. Dismiss it when they
+      // arrive, unless a keyboard selection or a newer query is in progress.
+      if (activeSuggestion < 0 && input.value.trim() === q) hideSuggest();
       if (response.partial) {
         last = { q, mode: m, ...response };
         body.replaceChildren(results(last));
@@ -186,6 +189,8 @@ export async function render() {
 
   input.addEventListener('input', () => {
     clearTimeout(timer);
+    ++seq;
+    inflight?.abort();
     timer = setTimeout(() => run(input.value), 350);
     askSuggest();
   });
