@@ -40,7 +40,7 @@ async function start(patch = {}, fixedVolume = false) {
   player.playQueue(tracks);
   await flush();
   const network = online => { navigator.onLine = online; window.dispatchEvent(new Event(online ? 'online' : 'offline')); };
-  return { player, network, history, prepared };
+  return { player, network, history, prepared, api, context };
 }
 
 test('a network error resumes the same song at its position without another history entry', async () => {
@@ -202,4 +202,20 @@ test('only the next song is prepared once after four seconds', async () => {
     player.audio.dispatchEvent(new Event('timeupdate'));
     assert.deepEqual(prepared, time < 4 ? [] : ['b']);
   }
+});
+
+test('busy retries spread out after Retry-After and stop on pause', async () => {
+  const { player, api, context } = await start();
+  api.why = async () => ({ reason: 'busy' });
+  let retry, delay;
+  context.Math = { random: () => 0.75 };
+  context.setTimeout = (fn, ms) => { retry = fn; delay = ms; };
+  player.audio.error = { code: 2 };
+  player.audio.dispatchEvent(new Event('error'));
+  await flush();
+  assert.equal(delay, 5750);
+  player.toggle();
+  retry();
+  assert.equal(player.current.id, 'a');
+  assert.equal(player.audio.paused, true);
 });

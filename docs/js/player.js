@@ -111,9 +111,11 @@ class Player extends EventTarget {
           this.loading = true;
           this._state();
           clearTimeout(this._errTimer);
+          // Spread a full queue’s retries without shortening the server’s five-second minimum.
+          const jitter = reason === 'busy' ? Math.random() * 1000 : 0;
           this._errTimer = setTimeout(() => {
             if (seq === this._seq && this._resume?.play && navigator.onLine) this._reload();
-          }, delays[this._retries++]);
+          }, delays[this._retries++] + jitter);
           return;
         }
         this.loading = false;
